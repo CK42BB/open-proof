@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// End-to-end tests against a real server + built web client.
+// Run: pnpm build && pnpm e2e
+import { defineConfig, devices } from '@playwright/test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { product } from '@opensuite/brand';
+
+const PORT = 18_081;
+const dataDir = mkdtempSync(path.join(tmpdir(), `${product.code}-e2e-`));
+const P = product.envPrefix;
+
+export default defineConfig({
+  testDir: '.',
+  timeout: 60_000,
+  fullyParallel: false,
+  workers: 1,
+  reporter: process.env.CI ? 'github' : 'list',
+  outputDir: 'test-results',
+  use: {
+    baseURL: `http://localhost:${PORT}`,
+    trace: 'retain-on-failure',
+    ...devices['Desktop Chrome'],
+  },
+  webServer: {
+    command: 'node ../apps/server/dist/index.js',
+    url: `http://localhost:${PORT}/healthz`,
+    reuseExistingServer: false,
+    stdout: process.env.E2E_DEBUG ? 'pipe' : 'ignore',
+    env: {
+      PORT: String(PORT),
+      [`${P}DATA_DIR`]: dataDir,
+      [`${P}PUBLIC_URL`]: `http://localhost:${PORT}`,
+      [`${P}LOG_LEVEL`]: process.env.E2E_DEBUG ? 'info' : 'warn',
+      NODE_ENV: 'test',
+    },
+  },
+});
