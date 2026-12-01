@@ -1,6 +1,6 @@
 # 11. One independent repository per product
 
-- **Status:** Proposed (owner direction, 2026-12-01)
+- **Status:** Accepted (owner, 2026-12-01)
 - **Date:** 2026-12-01
 - **Supersedes:** SUITE-PLAN D1 ("one monorepo for the whole suite") for OpenProof
 

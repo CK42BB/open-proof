@@ -5,8 +5,8 @@ Numbers are shared across the Open Suite so an ADR means the same thing in every
 | ADR                                              | Title                                        | Status   |
 | ------------------------------------------------ | -------------------------------------------- | -------- |
 | [0001](0001-record-architecture-decisions.md)    | Record architecture decisions                | Accepted |
-| [0007](0007-render-isolation.md)                 | Render isolation                             | Proposed |
-| [0008](0008-codec-policy.md)                     | Codec policy: browsers decode, admins opt in | Proposed |
-| [0009](0009-normalized-annotation-geometry.md)   | Normalized annotation geometry               | Proposed |
-| [0010](0010-external-reviewer-identity.md)       | External reviewer identity                   | Proposed |
-| [0011](0011-independent-product-repositories.md) | One independent repository per product       | Proposed |
+| [0007](0007-render-isolation.md)                 | Render isolation                             | Accepted |
+| [0008](0008-codec-policy.md)                     | Codec policy: browsers decode, admins opt in | Accepted |
+| [0009](0009-normalized-annotation-geometry.md)   | Normalized annotation geometry               | Accepted |
+| [0010](0010-external-reviewer-identity.md)       | External reviewer identity                   | Accepted |
+| [0011](0011-independent-product-repositories.md) | One independent repository per product       | Accepted |

@@ -1,6 +1,6 @@
 # 8. Codec policy: browsers decode, admins opt in to ffmpeg
 
-- **Status:** Proposed (from PRD §13; accept before M1)
+- **Status:** Accepted (owner, 2026-12-01)
 - **Date:** 2026-12-01
 
 ## Context
