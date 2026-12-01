@@ -1,6 +1,6 @@
 # 10. External reviewer identity
 
-- **Status:** Proposed (from PRD §13; accept before M2)
+- **Status:** Accepted (owner, 2026-12-01)
 - **Date:** 2026-12-01
 
 ## Context

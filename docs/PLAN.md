@@ -54,6 +54,6 @@ Each milestone ends with CI green (lint, format, typecheck, unit, integration on
 ## 4. Decisions needed from the owner
 
 - [ ] Naming clearance gate (SUITE-PLAN §1.2). Until then all names are working names from `brand/brand.json`.
-- [ ] Accept ADRs 0007–0010 (render isolation, codec policy, normalized geometry, guest identity). They're filed as _Proposed_ and block M1.
+- [x] Accept ADRs 0007–0010 (render isolation, codec policy, normalized geometry, guest identity). Accepted 2026-12-01.
 - [ ] PRD §17 open questions 1–5. The PRD's proposed answers are the defaults until decided.
-- [ ] ADR 0011 (independent repositories), drafted from your direction on 2026-12-01.
+- [x] ADR 0011 (independent repositories), drafted from your direction on 2026-12-01. Accepted 2026-12-01.
