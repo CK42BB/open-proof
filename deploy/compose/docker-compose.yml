@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Recommended setup for most small teams:
+# OpenProof (SQLite + local files) behind Caddy with automatic HTTPS.
+#
+#   cp .env.example .env   # then set OPROOF_DOMAIN
+#   docker compose up -d
+#
+name: oproof
+
+services:
+  app:
+    image: ghcr.io/ck42bb/oproof:latest
+    container_name: oproof
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      OPROOF_PUBLIC_URL: https://${OPROOF_DOMAIN}
+      OPROOF_TRUST_PROXY: 'true'
+    volumes:
+      - oproof-data:/data
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    environment:
+      OPROOF_DOMAIN: ${OPROOF_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  oproof-data:
+  caddy-data:
+  caddy-config:
