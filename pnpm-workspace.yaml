@@ -1,0 +1,13 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Supply-chain safeguard: never install a package version published less than
+# 3 days ago (in minutes). Matches the Dependabot cooldown in .github/dependabot.yml.
+minimumReleaseAge: 4320
+
+overrides:
+  # Inherited from Chat: vite 8.3.x pulls in wasm32-only packages that make pnpm 10.28
+  # skip tslib 2.9.1 on every platform, leaving @aws-sdk/* without it. Pin one version.
+  # Remove once a clean install works without it.
+  tslib: 2.9.1

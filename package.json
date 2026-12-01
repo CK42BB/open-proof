@@ -1,0 +1,45 @@
+{
+  "name": "open-proof",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Self-hosted, open-source creative review and approval for small teams",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "pnpm build:shared && pnpm --parallel --filter @opensuite/proof-shared --filter @opensuite/proof-server --filter @opensuite/proof-web dev",
+    "build": "pnpm build:shared && pnpm --filter @opensuite/proof-web build && pnpm --filter @opensuite/proof-server build",
+    "start": "node apps/server/dist/index.js",
+    "test": "pnpm build:shared && pnpm -r test && node --test scripts/*.test.mjs brand/scripts/*.test.mjs",
+    "typecheck": "pnpm build:shared && pnpm -r typecheck",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "licenses:check": "node scripts/check-licenses.mjs",
+    "brand:build": "node brand/scripts/build-tokens.mjs",
+    "brand:check": "node brand/scripts/brand-check.mjs",
+    "build:shared": "pnpm --filter @opensuite/brand build && pnpm --filter @opensuite/proof-shared build",
+    "cli": "pnpm --filter @opensuite/proof-server cli",
+    "e2e": "playwright test -c e2e/playwright.config.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@opensuite/brand": "workspace:*",
+    "@playwright/test": "^1.65.1",
+    "eslint": "^10.15.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.14.0",
+    "prettier": "^3.10.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "better-sqlite3",
+      "esbuild"
+    ]
+  }
+}

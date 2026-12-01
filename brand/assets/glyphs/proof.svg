@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <!-- SPDX-License-Identifier: CC-BY-4.0 · Open Suite: Proof glyph (artboard with a pinned, approved mark) -->
+  <rect x="3" y="4" width="14" height="16" rx="2"/>
+  <path d="M7 9h6M7 13h3"/>
+  <circle cx="17.5" cy="16.5" r="4.5"/>
+  <path d="m15.6 16.6 1.4 1.4 2.6-2.8"/>
+</svg>
