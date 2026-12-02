@@ -23,7 +23,8 @@
     "brand:check": "node brand/scripts/brand-check.mjs",
     "build:shared": "pnpm --filter @opensuite/brand build && pnpm --filter @opensuite/proof-shared build",
     "cli": "pnpm --filter @opensuite/proof-server cli",
-    "e2e": "playwright test -c e2e/playwright.config.ts"
+    "e2e": "playwright test -c e2e/playwright.config.ts",
+    "test:fuzz": "pnpm build:shared && pnpm --filter @opensuite/proof-server test:fuzz"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

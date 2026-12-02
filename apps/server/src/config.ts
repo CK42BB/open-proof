@@ -5,6 +5,7 @@
 // Shared suite variables (DATABASE_URL, S3_*, SMTP_*, OIDC_*) are unprefixed (SUITE-PLAN §6).
 // Reference: docs/admin-guide.md#configuration.
 import { randomBytes } from 'node:crypto';
+import { availableParallelism } from 'node:os';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
@@ -48,6 +49,12 @@ const ProductEnv = z.object({
   WEB_DIST: opt,
   /** Separate origin for user content (PRD §8.1). Required for HTML5 packages (F-10). */
   CONTENT_URL: url('content'),
+  // Render limits (PRD §7 "Render isolation", ADR 0007).
+  RENDER_CONCURRENCY: z.coerce.number().int().min(1).max(64).optional(),
+  RENDER_TIMEOUT_S: z.coerce.number().int().min(5).max(3600).default(120),
+  RENDER_MEMORY_MB: z.coerce.number().int().min(128).max(65536).default(1024),
+  MAX_INPUT_MP: z.coerce.number().int().min(1).max(10000).default(268),
+  MAX_PDF_PAGES: z.coerce.number().int().min(1).max(10000).default(500),
 });
 
 /** Shared suite variables and process settings. */
@@ -99,6 +106,17 @@ export interface Config {
   trustProxy: boolean;
   webDir: string | null;
   contentUrl: string | null;
+  /** Finished files (originals and renditions) when S3 isn't configured. */
+  filesDir: string;
+  /** Resumable uploads in progress. Always local, even with S3. */
+  uploadsDir: string;
+  render: {
+    concurrency: number;
+    timeoutS: number;
+    memoryMb: number;
+    maxInputMp: number;
+    maxPdfPages: number;
+  };
   s3: null | {
     endpoint?: string;
     region: string;
@@ -217,6 +235,15 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     trustProxy: pe.TRUST_PROXY,
     webDir,
     contentUrl,
+    filesDir: path.join(dataDir, 'files'),
+    uploadsDir: path.join(dataDir, 'uploads'),
+    render: {
+      concurrency: pe.RENDER_CONCURRENCY ?? Math.max(1, availableParallelism() - 1),
+      timeoutS: pe.RENDER_TIMEOUT_S,
+      memoryMb: pe.RENDER_MEMORY_MB,
+      maxInputMp: pe.MAX_INPUT_MP,
+      maxPdfPages: pe.MAX_PDF_PAGES,
+    },
     s3: se.S3_BUCKET
       ? {
           endpoint: se.S3_ENDPOINT,
