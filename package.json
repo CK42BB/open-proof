@@ -7,7 +7,7 @@
   "type": "module",
   "packageManager": "pnpm@10.28.0",
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.13"
   },
   "scripts": {
     "dev": "pnpm build:shared && pnpm --parallel --filter @opensuite/proof-shared --filter @opensuite/proof-server --filter @opensuite/proof-web dev",
@@ -24,7 +24,9 @@
     "build:shared": "pnpm --filter @opensuite/brand build && pnpm --filter @opensuite/proof-shared build",
     "cli": "pnpm --filter @opensuite/proof-server cli",
     "e2e": "playwright test -c e2e/playwright.config.ts",
-    "test:fuzz": "pnpm build:shared && pnpm --filter @opensuite/proof-server test:fuzz"
+    "test:fuzz": "pnpm build:shared && pnpm --filter @opensuite/proof-server test:fuzz",
+    "screenshots": "node scripts/screenshots/capture.mjs",
+    "marketing": "node scripts/marketing/render.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

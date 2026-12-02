@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `oproof seed-demo`: a fictional design studio with original demo artwork to explore an empty instance. `pnpm screenshots` and `pnpm marketing` regenerate the documentation images from it. New feature tour and user guide.
 - Proof core (milestone M1):
   - **Projects** with members (manager, contributor, viewer), nested folders, archive and delete.
   - **Uploads** by button, drag-and-drop or paste; resumable (tus) with pause and resume; SHA-256 recorded for every version and identical files flagged.

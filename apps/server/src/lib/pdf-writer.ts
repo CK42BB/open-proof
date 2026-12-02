@@ -65,3 +65,53 @@ export function makePdf(pages: PdfPage[] | number, opts: { encrypt?: boolean } =
   out += `trailer\n<< /Size ${objects.length + 1} /Root ${catalog} 0 R${encrypt ? ` /Encrypt ${encrypt} 0 R /ID [<${'c'.repeat(32)}> <${'c'.repeat(32)}>]` : ''} >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(out, 'latin1');
 }
+
+/** A PDF whose pages are full-bleed JPEG images (demo artwork, multi-page fixtures). */
+export function makeImagePdf(
+  pages: Array<{ jpeg: Buffer; px: { w: number; h: number }; pt: { w: number; h: number } }>,
+): Buffer {
+  const chunks: Buffer[] = [];
+  const offsets: number[] = [];
+  let length = 0;
+  const push = (b: Buffer | string) => {
+    const buf = typeof b === 'string' ? Buffer.from(b, 'latin1') : b;
+    chunks.push(buf);
+    length += buf.length;
+  };
+  const objects: Array<Array<Buffer | string>> = [];
+  const add = (parts: Array<Buffer | string>) => objects.push(parts) && objects.length;
+  const catalog = add([]);
+  const pagesObj = add([]);
+  const kids: number[] = [];
+  for (const p of pages) {
+    const img = add([
+      `<< /Type /XObject /Subtype /Image /Width ${p.px.w} /Height ${p.px.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpeg.length} >>\nstream\n`,
+      p.jpeg,
+      '\nendstream',
+    ]);
+    const draw = `q ${p.pt.w} 0 0 ${p.pt.h} 0 0 cm /Im0 Do Q`;
+    const content = add([`<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`]);
+    kids.push(
+      add([
+        `<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${p.pt.w} ${p.pt.h}] /Resources << /XObject << /Im0 ${img} 0 R >> >> /Contents ${content} 0 R >>`,
+      ]),
+    );
+  }
+  objects[catalog - 1] = [`<< /Type /Catalog /Pages ${pagesObj} 0 R >>`];
+  objects[pagesObj - 1] = [
+    `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`,
+  ];
+  push('%PDF-1.4\n%âãÏÓ\n');
+  objects.forEach((parts, i) => {
+    offsets.push(length);
+    push(`${i + 1} 0 obj\n`);
+    for (const part of parts) push(part);
+    push('\nendobj\n');
+  });
+  const xref = length;
+  let tail = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const o of offsets) tail += `${String(o).padStart(10, '0')} 00000 n \n`;
+  tail += `trailer\n<< /Size ${objects.length + 1} /Root ${catalog} 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  push(tail);
+  return Buffer.concat(chunks);
+}

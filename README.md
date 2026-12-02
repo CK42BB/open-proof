@@ -1,8 +1,12 @@
+<p align="center">
+  <img src="docs/images/marketing/hero.png" alt="OpenProof: creative review you own" width="100%">
+</p>
+
 <h1 align="center">OpenProof</h1>
 
 <p align="center">
   <strong>Self-hosted, open-source creative review and approval for teams of up to ~200 people.</strong><br>
-  Version stacks, pinned and frame-accurate comments, compare, staged approvals and a decision record you own, in one container.
+  Upload artwork, comment on the exact spot, and keep every version and conversation in one container you own.
 </p>
 
 <p align="center">
@@ -10,7 +14,7 @@
   <a href="https://github.com/CK42BB/open-proof/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/CK42BB/open-proof/actions/workflows/ci.yml/badge.svg"></a>
 </p>
 
-> **Status: early preview (milestone M1).** Upload images, SVGs and PDFs, review them in a zoomable viewer, and comment with pins and shapes in real time; open comments follow each new version. Accounts, SSO and the admin console are in place. External reviewers, approvals and compare arrive in M2. See the [build plan](docs/PLAN.md) and [status](docs/STATUS.md).
+> **Status: early preview (milestone M1).** Projects, uploads, the viewer, comments and versions work today. External reviewers, approvals and compare arrive in M2; video and audio in M3. See the [build plan](docs/PLAN.md) and [status](docs/STATUS.md).
 
 ---
 
@@ -21,12 +25,47 @@ Agencies, in-house creative teams and marketing departments send work out for re
 OpenProof is built to be:
 
 - **Complete for small teams.** No paid tier and no features held back.
-- **Easy for reviewers.** An external reviewer opens a link and comments within a minute. No account, no install.
-- **Trustworthy as evidence.** Every decision is tied to the exact file reviewed (SHA-256), the reviewer and the time, and you can export the record.
-- **Trivial to operate.** SQLite and local disk by default. Postgres, S3, SMTP and an admin-supplied ffmpeg are optional.
-- **Legally clean.** Original code, open formats, browser-native codecs, documented-API importers only.
+- **Easy for reviewers.** Click the artwork, write what should change. External reviewers (M2) won't need an account.
+- **Trustworthy as evidence.** Every version keeps its SHA-256, its uploader and its time, and every comment stays attached to the version it was made on.
+- **Trivial to operate.** SQLite and local disk by default. Postgres, S3 and SMTP are optional.
+- **Legally clean.** Original code, open formats, no bundled patent-encumbered codecs.
 
-OpenProof is part of the Open Suite, a family of independent, self-hosted products that share a design language and conventions. Each one runs on its own; you only install what you need.
+OpenProof is part of the Open Suite, a family of independent, self-hosted products that share a design language. Each one runs on its own.
+
+## Features
+
+|                    |                                                                                                                                                                                                |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Projects**       | Projects per client or campaign, nested folders, members with manager, contributor or viewer roles, archive                                                                                    |
+| **Uploads**        | Button, drag-and-drop or paste; resumable uploads that survive dropped connections; files checked by their contents; identical uploads flagged                                                 |
+| **Formats**        | JPEG, PNG, WebP, GIF, TIFF (multi-page), AVIF, SVG, PDF and .ai files saved with PDF compatibility. Video, audio and layered files arrive in M3                                                |
+| **Viewer**         | Smooth zoom to 3,200% on 40-megapixel images (Deep Zoom tiles), vector PDF pages, page strip, minimap, neutral or checkerboard backgrounds, color and file information, focus mode             |
+| **Comments**       | Pins, rectangles, ellipses, arrows, freehand and PDF text highlights; replies, edits with history, resolve and reopen; internal-only comments; live updates for everyone in the project        |
+| **Versions**       | Upload the next version from the viewer. Open comments follow it to the same spot, flagged when the page changed shape; keep, resolve or leave each one                                        |
+| **Accessibility**  | Place comments with the keyboard alone, a full comment list mirroring the canvas, screen-reader announcements, shortcuts (`?`) that can be turned off, light and dark themes, works on a phone |
+| **Identity**       | Invites, OpenID Connect SSO (Microsoft Entra ID, Google Workspace, Okta, Keycloak, Authentik…), TOTP two-factor that admins can require, session management                                    |
+| **Admin & safety** | Admin console, audit log, strict CSP, every uploaded file prepared in a separate, resource-limited worker, rate limits, `oproof doctor` health checks                                          |
+| **API**            | REST API with an OpenAPI document, realtime WebSocket events, standard tus uploads for scripts and render farms                                                                                |
+
+## Screenshots
+
+|                                                                                                                                  |                                                                                                                                         |
+| -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| [![Viewer](docs/images/screenshots/viewer.png)](docs/features.md#1-comment-on-the-exact-spot)<br>**Comment on the exact spot**   | [![Versions](docs/images/screenshots/versions.png)](docs/features.md#2-versions-that-remember)<br>**Open comments follow each version** |
+| [![PDF](docs/images/screenshots/pdf.png)](docs/features.md#3-pdfs-and-large-images)<br>**Vector PDFs, page by page**             | [![Zoom](docs/images/screenshots/zoom.png)](docs/features.md#3-pdfs-and-large-images)<br>**Sharp at any zoom**                          |
+| [![Projects](docs/images/screenshots/project.png)](docs/features.md#4-projects-and-uploads)<br>**Projects, folders and uploads** | [![Dark mode](docs/images/screenshots/dark.png)](docs/features.md#more-screenshots)<br>**Dark mode, keyboard and mobile**               |
+
+See the full **[feature tour](docs/features.md)**.
+
+## Try the demo in 60 seconds
+
+```sh
+docker run -d --name oproof -p 8081:8081 -v oproof-data:/data \
+  -e OPROOF_PUBLIC_URL=http://localhost:8081 ghcr.io/ck42bb/oproof:latest
+docker exec -it oproof oproof seed-demo   # prints the demo login
+```
+
+Open http://localhost:8081 and sign in as `demo@harrowpine.example`. The demo is a fictional design studio with two fictional clients.
 
 ## Quick start
 
@@ -39,11 +78,34 @@ Open http://localhost:8081. The setup wizard creates your organization and owner
 
 For a real deployment with HTTPS, use [`deploy/compose`](deploy/compose) (OpenProof behind Caddy). The [getting started guide](docs/getting-started.md) walks through it in about five minutes.
 
+### From source
+
+Requires Node.js 22.13 or later and pnpm 10.
+
+```sh
+pnpm install
+pnpm build
+OPROOF_PUBLIC_URL=http://localhost:8081 pnpm start
+```
+
+## Development
+
+```sh
+pnpm install
+pnpm dev          # API on :8081, web app with hot reload on http://localhost:5173
+pnpm test         # unit + integration tests (set DATABASE_URL to run against Postgres)
+pnpm test:fuzz    # malformed files through the render pipeline
+pnpm build && pnpm e2e           # end-to-end tests in real browsers
+pnpm build && pnpm screenshots   # regenerate the screenshots in docs/images
+```
+
 ## Documentation
 
 | Read this                                  | To                                                  |
 | ------------------------------------------ | --------------------------------------------------- |
 | [Getting started](docs/getting-started.md) | Install OpenProof and sign in for the first time    |
+| [Feature tour](docs/features.md)           | See everything OpenProof does, with screenshots     |
+| [User guide](docs/user-guide.md)           | Review files, comment, and upload new versions      |
 | [Admin guide](docs/admin-guide.md)         | Configure, secure, back up and upgrade an instance  |
 | [API](docs/api/README.md)                  | Automate OpenProof with the REST and WebSocket APIs |
 | [Architecture](docs/architecture.md)       | Understand how the code is organized                |

@@ -32,6 +32,7 @@ Commands:
                                    Set a new password and sign out every session
   doctor                           Check configuration, storage, database, renderers and optional services
   render --rebuild [--version ID]  Prepare previews again for every version (or one); renditions are a cache
+  seed-demo [--password P]         Fill an EMPTY instance with a fictional agency and its clients to explore
   --version                        Print the version
 `;
 
@@ -325,6 +326,29 @@ async function main() {
         console.log(`Done: ${rows.length - failed.length} ready, ${failed.length} failed.`);
         for (const f of failed) console.log(`  - ${f.render_error_code ?? f.render_status}`);
         process.exitCode = failed.length ? 1 : 0;
+      } finally {
+        await built.stop();
+      }
+      break;
+    }
+    case 'seed-demo': {
+      const { buildApp } = await import('./app.js');
+      const { seedDemo } = await import('./demo/seed.js');
+      const built = await buildApp(quietConfig(), { scheduler: false, logger: false });
+      try {
+        const password =
+          values.password ??
+          `${randomToken(6)}-${randomToken(6)}`.replace(/[^A-Za-z0-9-]/g, 'x').toLowerCase();
+        const r = await seedDemo(built, { password });
+        console.log(
+          `Demo studio "Harrow & Pine Studio" created: ${r.people} people, ${r.projects} projects, ${r.proofs} proofs.`,
+        );
+        console.log(`Sign in as ${r.email} with password: ${r.password}`);
+        console.log(
+          '(Every demo account uses this password: theo@, ines@, sam@, lena@harrowpine.example.)',
+        );
+      } catch (err) {
+        fail((err as Error).message);
       } finally {
         await built.stop();
       }
