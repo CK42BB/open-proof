@@ -1,0 +1,820 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The review screen: artwork in the middle, tools on the left, comments on the right
+// (PRD §6.5–6.6). Chrome stays neutral so the work is the hero; the canvas surround uses the
+// viewer tokens only, never brand color.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
+  Circle,
+  Download,
+  Hand,
+  Highlighter,
+  Info,
+  Keyboard,
+  Maximize,
+  MessageSquare,
+  MapPin,
+  Minus,
+  PanelRight,
+  Pencil,
+  Plus,
+  Square,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  canCarryForward,
+  canComment as canCommentRule,
+  canEditProjectContent,
+  type CanvasBackground,
+  type ProjectAccess,
+  type Thread,
+  type ThreadVisibility,
+  type Viewport,
+} from '@opensuite/proof-shared';
+import { api, ApiError, errorMessage } from '../lib/api';
+import { nameOf, useDirectory } from '../lib/directory';
+import { relativeTime } from '../lib/format';
+import { plural, t } from '../lib/i18n';
+import { useProjects } from '../lib/projects';
+import { onEvent } from '../lib/realtime';
+import { useReview, useVersion } from '../lib/review';
+import { toastError, useStore } from '../lib/store';
+import { ACCEPT, onUploadDone, useUploads } from '../lib/uploads';
+import { RenderState } from '../components/RenderState';
+import { UploadTray } from '../components/UploadTray';
+import { Alert, Modal, Spinner, Switch, useTitle } from '../components/ui';
+import { NotFound } from '../pages/Home';
+import { CarrySheet } from './CarrySheet';
+import { InfoPanel } from './InfoPanel';
+import type { PDFDocumentProxy, PDFPageProxy } from './pdf';
+import { Stage, type StageController } from './Stage';
+import { Composer, ThreadPanel, sortThreads } from './ThreadPanel';
+import './viewer.css';
+import type { Draft, Tool } from './tools';
+
+const TOOLS: Array<{ id: Tool; key: string; label: string; Icon: typeof Hand; pdfOnly?: boolean }> =
+  [
+    { id: 'hand', key: 'h', label: 'Pan', Icon: Hand },
+    { id: 'pin', key: 'c', label: 'Comment', Icon: MapPin },
+    { id: 'rect', key: 'r', label: 'Rectangle', Icon: Square },
+    { id: 'ellipse', key: 'e', label: 'Ellipse', Icon: Circle },
+    { id: 'arrow', key: 'a', label: 'Arrow', Icon: ArrowUpRight },
+    { id: 'draw', key: 'd', label: 'Draw', Icon: Pencil },
+    { id: 'highlight', key: 't', label: 'Highlight text', Icon: Highlighter, pdfOnly: true },
+  ];
+
+const BACKGROUNDS: Array<{ id: CanvasBackground; label: string }> = [
+  { id: 'neutral-gray', label: 'Neutral gray' },
+  { id: 'dark-gray', label: 'Dark gray' },
+  { id: 'black', label: 'Black' },
+  { id: 'white', label: 'White' },
+  { id: 'checker', label: 'Checkerboard' },
+];
+
+const BG_KEY = 'oproof.viewer.background';
+const KEYS_KEY = 'oproof.viewer.singleKeyShortcuts';
+
+/** Move keyboard focus once React has rendered (new pin, stage after cancel). */
+const focusSoon = (selector: string) =>
+  requestAnimationFrame(() => (document.querySelector(selector) as HTMLElement | null)?.focus());
+
+export function ProofView() {
+  const { id = '' } = useParams();
+  const [params, setParams] = useSearchParams();
+  const me = useStore((s) => s.me)!;
+  const settings = useStore((s) => s.settings);
+  const users = useDirectory((s) => s.users);
+  const { proof, versions, threads, loading, error, selected } = useReview();
+  const version = useVersion();
+  const detail = useProjects((s) => (proof ? s.details[proof.projectId] : undefined));
+  const stage = useRef<StageController>(null);
+  const [tool, setTool] = useState<Tool>('pin');
+  const [color, setColor] = useState(1);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [vp, setVp] = useState<Viewport | null>(null);
+  const [panel, setPanel] = useState<'comments' | 'info' | null>(() =>
+    window.matchMedia('(max-width: 760px)').matches ? null : 'comments',
+  );
+  const [focus, setFocus] = useState(false);
+  const [help, setHelp] = useState(false);
+  const [background, setBackground] = useState<CanvasBackground>(
+    () =>
+      (localStorage.getItem(BG_KEY) as CanvasBackground | null) ??
+      settings?.defaultCanvas ??
+      'neutral-gray',
+  );
+  const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
+  const [pdfPage, setPdfPage] = useState<PDFPageProxy | null>(null);
+  const announcement = useReview((s) => s.announcement);
+  const say = useReview((s) => s.say);
+  const [shortcutsOn, setShortcutsOn] = useState(() => localStorage.getItem(KEYS_KEY) !== 'off');
+  const [carryFor, setCarryFor] = useState<string | null>(null);
+  const awaitingCarry = useRef<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  useTitle(proof?.name ?? t('Proof'));
+
+  const [page, setPage] = useState(() => Math.max(0, Number(params.get('page') ?? 1) - 1));
+
+  // Load the proof (and the project, for permissions).
+  useEffect(() => {
+    const n = Number(params.get('v')) || undefined;
+    void useReview.getState().open(id, n);
+    return () => useReview.getState().close();
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (proof && !detail)
+      void useProjects
+        .getState()
+        .loadProject(proof.projectId)
+        .catch(() => {});
+  }, [proof, detail]);
+
+  // Keep the URL in step with the version, page and selected thread (one update, no races).
+  useEffect(() => {
+    if (!version) return;
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('v', String(version.number));
+        if (version.viewer === 'pdf') next.set('page', String(page + 1));
+        else next.delete('page');
+        if (selected) next.set('thread', selected);
+        else next.delete('thread');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [version?.number, page, selected]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const want = params.get('thread');
+    if (want && threads[want] && !selected) useReview.getState().select(want);
+  }, [threads]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const access: ProjectAccess = detail
+    ? { memberRole: detail.project.myRole, archived: detail.project.status === 'archived' }
+    : { memberRole: null, archived: true };
+  const canComment = canCommentRule(me, access);
+  const canUpload = canEditProjectContent(me, access);
+  const isPdf = version?.viewer === 'pdf';
+  const ready = version?.renderStatus === 'ready';
+  const pageCount = version?.pages.length ?? 0;
+  const assets = version?.pages[Math.min(page, Math.max(0, pageCount - 1))];
+
+  // pdf.js document for vector rendering.
+  useEffect(() => {
+    if (!isPdf || !ready || !version) return;
+    let task: { destroy(): Promise<void> } | null = null;
+    let cancelled = false;
+    void import('./pdf').then(({ openPdf }) => {
+      if (cancelled) return;
+      const t2 = openPdf(version.sourceUrl);
+      task = t2;
+      t2.promise.then((doc) => !cancelled && setPdf(doc)).catch(() => {});
+    });
+    return () => {
+      cancelled = true;
+      setPdf(null);
+      setPdfPage(null);
+      void task?.destroy();
+    };
+  }, [isPdf, ready, version?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!pdf) return;
+    let cancelled = false;
+    setPdfPage(null);
+    pdf
+      .getPage(Math.min(page, pdf.numPages - 1) + 1)
+      .then((p) => !cancelled && setPdfPage(p))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [pdf, page]);
+
+  const allThreads = useMemo(() => Object.values(threads), [threads]);
+  const pageThreads = useMemo(
+    () =>
+      sortThreads(
+        allThreads.filter((x) => x.page === page && x.at),
+        'position',
+      ),
+    [allThreads, page],
+  );
+  const openCount = allThreads.filter((x) => x.status === 'open').length;
+
+  const selectThread = useCallback(
+    (th: Thread | string | null) => {
+      const tt = typeof th === 'string' ? threads[th] : th;
+      useReview.getState().select(tt?.id ?? null);
+      if (tt && tt.at && tt.page !== page) setPage(tt.page);
+      if (tt && !panel) setPanel('comments');
+    },
+    [threads, page, setPage, panel],
+  );
+
+  // New comments from others: announce them politely (screen readers).
+  useEffect(
+    () =>
+      onEvent((ev) => {
+        if (
+          ev.type === 'thread.created' &&
+          ev.data.thread.versionId === useReview.getState().versionId
+        ) {
+          const th = ev.data.thread;
+          if (th.authorId !== me.id && !th.carriedFromId)
+            say(
+              t('New comment {n} from {name} on page {page}', {
+                n: th.number,
+                name: nameOf(useDirectory.getState().users, th.authorId),
+                page: th.page + 1,
+              }),
+            );
+        }
+        if (
+          ev.type === 'comment.created' &&
+          ev.data.comment.authorId !== me.id &&
+          ev.data.proofId === id
+        )
+          say(
+            t('New reply from {name}', {
+              name: nameOf(useDirectory.getState().users, ev.data.comment.authorId),
+            }),
+          );
+      }),
+    [id, me.id, say],
+  );
+
+  // A new version I uploaded: switch to it, then offer carry-forward once it's ready.
+  useEffect(
+    () =>
+      onUploadDone((item) => {
+        if (item.result?.proofId === id && item.result.versionId) {
+          awaitingCarry.current = item.result.versionId;
+          void useReview.getState().reload();
+        }
+      }),
+    [id],
+  );
+  useEffect(() => {
+    const want = awaitingCarry.current;
+    if (!want) return;
+    const v = versions.find((x) => x.id === want);
+    if (!v) return;
+    if (useReview.getState().versionId !== want) void useReview.getState().selectVersion(want);
+    if (v.renderStatus === 'ready') {
+      awaitingCarry.current = null;
+      api
+        .get<{ items: unknown[] }>(`/versions/${want}/carry-forward`)
+        .then((r) => r.items.length && setCarryFor(want))
+        .catch(() => {});
+    }
+  }, [versions]);
+
+  // On narrow screens the comments sheet makes way for the composer.
+  useEffect(() => {
+    if (draft && window.matchMedia('(max-width: 760px)').matches) setPanel(null);
+  }, [draft]);
+
+  const post = async (body: string, visibility: ThreadVisibility) => {
+    if (!draft || !version) return;
+    const th = await api.post<Thread>(`/versions/${version.id}/threads`, {
+      page: draft.page,
+      at: draft.at,
+      shape: draft.shape,
+      color,
+      visibility,
+      body,
+    });
+    useReview.getState().upsertThread(th);
+    useReview.getState().select(th.id);
+    setDraft(null);
+    say(t('Comment {n} posted', { n: th.number }));
+    focusSoon(th.at ? `.pin[data-id="${th.id}"]` : `#thread-${th.id} .thread-head`);
+  };
+  const cancelDraft = () => {
+    setDraft(null);
+    focusSoon('.stage');
+  };
+
+  // Keyboard shortcuts (listed in the ? overlay).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (el.closest('input, textarea, select, [contenteditable="true"], dialog')) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const inPanel = !!el.closest('.thread-panel');
+      const ordered = sortThreads(
+        allThreads.filter((x) => x.status === 'open'),
+        'position',
+      );
+      const idx = ordered.findIndex((x) => x.id === selected);
+      if (e.key === '?') return setHelp(true);
+      if (e.key === 'Escape') {
+        if (draft) return cancelDraft();
+        if (focus) return setFocus(false);
+        if (selected) return useReview.getState().select(null);
+      }
+      if (e.key === 'PageDown' || (e.key === 'ArrowRight' && e.shiftKey && !el.closest('.stage')))
+        return page < pageCount - 1 && (e.preventDefault(), setPage(page + 1));
+      if (e.key === 'PageUp') return page > 0 && (e.preventDefault(), setPage(page - 1));
+      // Single-key shortcuts can be turned off in the ? overlay (WCAG 2.1.4).
+      if (!shortcutsOn) return;
+      const step = (to: Thread) => {
+        selectThread(to);
+        say(
+          t('Comment {n} of {total}: {text}', {
+            n: to.number,
+            total: ordered.length,
+            text: (to.comments[0]?.body ?? '').slice(0, 120),
+          }),
+        );
+      };
+      if (e.key === 'j' && ordered.length) return step(ordered[(idx + 1) % ordered.length]!);
+      if (e.key === 'k' && ordered.length)
+        return step(ordered[(idx - 1 + ordered.length) % ordered.length]!);
+      if (e.key === 'f') return setFocus((x) => !x);
+      if (inPanel && e.key === 'r') return; // the comments panel handles R (resolve / reopen)
+      const tl = TOOLS.find((x) => x.key === e.key && (!x.pdfOnly || isPdf));
+      if (tl && (canComment || tl.id === 'hand')) setTool(tl.id);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [
+    allThreads,
+    selected,
+    draft,
+    focus,
+    page,
+    pageCount,
+    setPage,
+    selectThread,
+    canComment,
+    isPdf,
+    shortcutsOn,
+    say,
+  ]);
+
+  if (error instanceof ApiError && error.status === 404) return <NotFound />;
+  if (error)
+    return (
+      <div className="page">
+        <Alert kind="error">
+          {errorMessage(error)}{' '}
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => void useReview.getState().reload()}
+          >
+            {t('Try again')}
+          </button>
+        </Alert>
+      </div>
+    );
+  if (!proof || loading)
+    return (
+      <div className="boot">
+        <Spinner label={t('Opening proof…')} />
+      </div>
+    );
+
+  const zoomPct = vp && version ? Math.round((vp.zoom / (isPdf ? 96 / 72 : 1)) * 100) : null;
+  const visibleTools = TOOLS.filter((x) => !x.pdfOnly || isPdf).filter(
+    (x) => x.id === 'hand' || canComment,
+  );
+
+  return (
+    <div className={`viewer${focus ? ' focus' : ''}${panel ? ' with-panel' : ''}`}>
+      <header className="viewer-bar">
+        <Link
+          to={`/projects/${proof.projectId}${proof.folderId ? `?folder=${proof.folderId}` : ''}`}
+          className="icon-btn"
+          aria-label={t('Back to the project')}
+        >
+          <ArrowLeft size={20} strokeWidth={1.75} />
+        </Link>
+        <h1 className="viewer-title truncate" title={proof.name}>
+          {proof.name}
+        </h1>
+        {versions.length > 0 && (
+          <select
+            className="version-select"
+            aria-label={t('Version')}
+            value={version?.id ?? ''}
+            onChange={(e) => {
+              setDraft(null);
+              void useReview.getState().selectVersion(e.target.value);
+            }}
+          >
+            {versions.map((v) => (
+              <option key={v.id} value={v.id}>
+                {t('v{n} · {name} · {when}', {
+                  n: v.number,
+                  name: nameOf(users, v.uploadedBy),
+                  when: relativeTime(v.createdAt),
+                })}
+                {v.id === proof.currentVersion?.id ? ` (${t('current')})` : ''}
+              </option>
+            ))}
+          </select>
+        )}
+        <span className="grow" />
+        {isPdf && pageCount > 1 && (
+          <div className="pager row" role="group" aria-label={t('Pages')}>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label={t('Previous page')}
+              disabled={page === 0}
+              onClick={() => setPage(page - 1)}
+            >
+              <ChevronLeft size={18} strokeWidth={1.75} />
+            </button>
+            <label className="row small">
+              <span className="sr-only">{t('Page number')}</span>
+              <input
+                className="page-input tabular"
+                type="number"
+                min={1}
+                max={pageCount}
+                value={page + 1}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  if (n >= 1 && n <= pageCount) setPage(n - 1);
+                }}
+              />
+              <span className="muted">{t('of {n}', { n: pageCount })}</span>
+            </label>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label={t('Next page')}
+              disabled={page >= pageCount - 1}
+              onClick={() => setPage(page + 1)}
+            >
+              <ChevronRight size={18} strokeWidth={1.75} />
+            </button>
+          </div>
+        )}
+        {ready && (
+          <div className="zoom row" role="group" aria-label={t('Zoom')}>
+            <button
+              type="button"
+              className="icon-btn zoom-step"
+              aria-label={t('Zoom out')}
+              onClick={() => stage.current?.zoomBy(0.8)}
+            >
+              <Minus size={18} strokeWidth={1.75} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm tabular zoom-pct"
+              onClick={() => stage.current?.actualSize()}
+              title={t('Actual size (1)')}
+            >
+              {zoomPct !== null ? `${zoomPct}%` : '—'}
+            </button>
+            <button
+              type="button"
+              className="icon-btn zoom-step"
+              aria-label={t('Zoom in')}
+              onClick={() => stage.current?.zoomBy(1.25)}
+            >
+              <Plus size={18} strokeWidth={1.75} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label={t('Fit to screen (0)')}
+              onClick={() => stage.current?.fit()}
+            >
+              <Maximize size={18} strokeWidth={1.75} />
+            </button>
+          </div>
+        )}
+        <select
+          className="bg-select"
+          aria-label={t('Background')}
+          value={background}
+          onChange={(e) => {
+            setBackground(e.target.value as CanvasBackground);
+            localStorage.setItem(BG_KEY, e.target.value);
+          }}
+        >
+          {BACKGROUNDS.map((b) => (
+            <option key={b.id} value={b.id}>
+              {t(b.label)}
+            </option>
+          ))}
+        </select>
+        {canUpload && (
+          <>
+            <button type="button" className="btn btn-sm" onClick={() => fileInput.current?.click()}>
+              <Upload size={16} strokeWidth={1.75} aria-hidden="true" />{' '}
+              <span className="hide-narrow">{t('New version')}</span>
+            </button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept={ACCEPT}
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) useUploads.getState().add([f], { proofId: proof.id });
+                e.target.value = '';
+              }}
+            />
+          </>
+        )}
+        {version && (
+          <a
+            className="icon-btn"
+            href={version.sourceUrl}
+            download
+            aria-label={t('Download the original')}
+            title={t('Download the original')}
+          >
+            <Download size={18} strokeWidth={1.75} />
+          </a>
+        )}
+        <button
+          type="button"
+          className="icon-btn shortcuts-btn"
+          aria-label={t('Keyboard shortcuts (?)')}
+          onClick={() => setHelp(true)}
+        >
+          <Keyboard size={18} strokeWidth={1.75} />
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-pressed={panel === 'info'}
+          aria-label={t('File information')}
+          onClick={() => setPanel(panel === 'info' ? null : 'info')}
+        >
+          <Info size={18} strokeWidth={1.75} />
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm"
+          aria-pressed={panel === 'comments'}
+          onClick={() => setPanel(panel === 'comments' ? null : 'comments')}
+        >
+          <MessageSquare size={16} strokeWidth={1.75} aria-hidden="true" />
+          <span>{plural(openCount, '{n} open', '{n} open')}</span>
+          <PanelRight size={16} strokeWidth={1.75} aria-hidden="true" className="hide-narrow" />
+        </button>
+      </header>
+
+      <div className="viewer-body">
+        {ready && (
+          <div
+            className="toolbar"
+            role="toolbar"
+            aria-label={t('Annotation tools')}
+            aria-orientation="vertical"
+          >
+            {visibleTools.map(({ id: tid, key, label, Icon }) => (
+              <button
+                key={tid}
+                type="button"
+                className={tool === tid ? 'tool active' : 'tool'}
+                aria-pressed={tool === tid}
+                aria-label={t('{tool} ({key})', { tool: t(label), key: key.toUpperCase() })}
+                title={t('{tool} ({key})', { tool: t(label), key: key.toUpperCase() })}
+                onClick={() => setTool(tid)}
+              >
+                <Icon size={20} strokeWidth={1.75} />
+              </button>
+            ))}
+            {canComment && <span className={`tool-color c-${color}`} aria-hidden="true" />}
+          </div>
+        )}
+        {isPdf && ready && pageCount > 1 && (
+          <nav className="page-strip" aria-label={t('Pages')}>
+            <ol>
+              {version!.pages.map((p, i) => {
+                const n = allThreads.filter(
+                  (x) => x.page === i && x.status === 'open' && x.at,
+                ).length;
+                return (
+                  <li key={i}>
+                    <button
+                      type="button"
+                      className={i === page ? 'active' : ''}
+                      aria-current={i === page ? 'page' : undefined}
+                      onClick={() => setPage(i)}
+                    >
+                      {p.thumb ? <img src={p.thumb} alt="" loading="lazy" /> : null}
+                      <span className="small">
+                        {t('Page {n}', { n: i + 1 })}
+                        {n > 0 && (
+                          <span className="count-badge">
+                            {plural(n, '{n} comment', '{n} comments')}
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          </nav>
+        )}
+        <div className="viewer-main">
+          {!version && <Alert>{t('This proof has no versions yet.')}</Alert>}
+          {version && !ready && (
+            <div className={`stage-placeholder bg-${background}`}>
+              <div className="card stack">
+                <RenderState version={version} detailed />
+                {version.renderStatus === 'failed' && canUpload && (
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() =>
+                        api
+                          .post(`/versions/${version.id}/render`)
+                          .then(() => useReview.getState().reload())
+                          .catch(toastError)
+                      }
+                    >
+                      {t('Try again')}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => fileInput.current?.click()}
+                    >
+                      {t('Upload a new version')}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+          {version && ready && assets && (
+            <Stage
+              ref={stage}
+              assets={assets}
+              kind={isPdf ? 'pdf' : 'image'}
+              pdfPage={pdfPage}
+              pageIndex={page}
+              pageLabel={
+                isPdf ? t('Page {n} of {total}', { n: page + 1, total: pageCount }) : proof.name
+              }
+              background={background}
+              tool={tool}
+              color={color}
+              canComment={canComment}
+              threads={pageThreads}
+              selected={selected}
+              onSelect={(tid) => selectThread(tid)}
+              draft={draft}
+              onDraft={setDraft}
+              onViewport={setVp}
+              composer={
+                draft ? (
+                  <Composer color={color} onColor={setColor} onPost={post} onCancel={cancelDraft} />
+                ) : null
+              }
+            />
+          )}
+          {version && version.renderWarnings.length > 0 && ready && (
+            <div className="stage-note small" role="status">
+              {version.renderWarnings
+                .map((w) =>
+                  w.code === 'too_many_pages'
+                    ? t('Only the first {max} pages were prepared for review.', {
+                        max: String(w.detail.max),
+                      })
+                    : '',
+                )
+                .join(' ')}
+            </div>
+          )}
+        </div>
+        {panel && version && (
+          <aside
+            className="viewer-panel"
+            aria-label={panel === 'info' ? t('File information') : t('Comments')}
+          >
+            <button
+              type="button"
+              className="icon-btn panel-close"
+              aria-label={t('Close panel')}
+              onClick={() => setPanel(null)}
+            >
+              <X size={18} strokeWidth={1.75} />
+            </button>
+            {panel === 'comments' ? (
+              <ThreadPanel
+                threads={allThreads}
+                selected={selected}
+                onSelect={selectThread}
+                me={me}
+                users={users}
+                access={access}
+                canComment={canComment}
+                isPdf={isPdf}
+                page={page}
+                versionId={version.id}
+              />
+            ) : (
+              <InfoPanel version={version} page={page} users={users} />
+            )}
+          </aside>
+        )}
+      </div>
+
+      <div className="sr-only" aria-live="polite" key={announcement.n}>
+        {announcement.text}
+      </div>
+      {help && (
+        <ShortcutsModal
+          onClose={() => setHelp(false)}
+          isPdf={isPdf}
+          enabled={shortcutsOn}
+          onToggle={(on) => {
+            setShortcutsOn(on);
+            localStorage.setItem(KEYS_KEY, on ? 'on' : 'off');
+          }}
+        />
+      )}
+      {carryFor && version && canCarryForward(me, { uploadedBy: version.uploadedBy }, access) && (
+        <CarrySheet versionId={carryFor} users={users} onClose={() => setCarryFor(null)} />
+      )}
+      <UploadTray />
+    </div>
+  );
+}
+
+function ShortcutsModal({
+  onClose,
+  isPdf,
+  enabled,
+  onToggle,
+}: {
+  onClose: () => void;
+  isPdf: boolean;
+  enabled: boolean;
+  onToggle: (on: boolean) => void;
+}) {
+  const rows: Array<[string, string]> = [
+    ['?', t('Show this list')],
+    ['H', t('Pan tool')],
+    ['C', t('Comment (pin) tool')],
+    ['R', t('Rectangle tool (in the comments list: resolve or reopen)')],
+    ['E', t('Ellipse tool')],
+    ['A', t('Arrow tool')],
+    ['D', t('Draw tool')],
+    ...(isPdf ? ([['T', t('Highlight text tool')]] as Array<[string, string]>) : []),
+    [t('Enter'), t('On the artwork: place a comment with the keyboard')],
+    [t('Arrow keys'), t('Pan, or move the crosshair (Shift: faster)')],
+    [t('Space + drag'), t('Pan with any tool')],
+    ['0', t('Fit to screen')],
+    ['1', t('Actual size')],
+    ['+ / −', t('Zoom in / out')],
+    [t('Ctrl/⌘ + scroll'), t('Zoom around the pointer')],
+    ...(isPdf
+      ? ([[t('Page Up / Page Down'), t('Previous / next page')]] as Array<[string, string]>)
+      : []),
+    ['J / K', t('Next / previous open comment')],
+    ['F', t('Focus mode: hide everything but the artwork')],
+    [t('Esc'), t('Cancel a comment, leave focus mode, clear the selection')],
+    [t('Ctrl/⌘ + Enter'), t('Post a comment or reply')],
+  ];
+  return (
+    <Modal title={t('Keyboard shortcuts')} onClose={onClose}>
+      <Switch
+        label={t('Single-key shortcuts')}
+        hint={t(
+          'Letter keys pick tools and move between comments. Turn this off if you use speech input or they get in your way.',
+        )}
+        checked={enabled}
+        onChange={onToggle}
+      />
+      <p className="small muted">
+        {t(
+          'Highlight text needs a pointer to select text; with the keyboard, place a comment pin instead.',
+        )}
+      </p>
+      <table className="table shortcuts">
+        <tbody>
+          {rows.map(([k, v]) => (
+            <tr key={k + v}>
+              <td>
+                <kbd>{k}</kbd>
+              </td>
+              <td>{v}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Modal>
+  );
+}

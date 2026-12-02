@@ -1,0 +1,240 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+   Projects, folders, proof cards and the upload tray. Tokens only (pnpm brand:check). */
+
+.page-wide {
+  max-width: 1440px;
+}
+
+.breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--size-small);
+  color: var(--text-soft);
+}
+.breadcrumb a {
+  color: var(--text-soft);
+}
+.breadcrumb [aria-current='page'] {
+  color: var(--text);
+}
+
+.project-grid,
+.proof-grid,
+.folder-grid {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.project-grid {
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+}
+.proof-grid {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+.folder-grid {
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--space-2);
+}
+
+.project-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  height: 100%;
+  padding: var(--space-4);
+  color: var(--text);
+  text-decoration: none;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  transition: border-color var(--motion-fast) var(--motion-ease);
+}
+.project-card:hover,
+.folder-card:hover,
+.proof-card:hover {
+  border-color: var(--border-strong);
+}
+.project-name {
+  font-size: var(--size-h3);
+  font-weight: 600;
+}
+
+.folder-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  color: var(--text);
+  text-decoration: none;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.proof-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.proof-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 4 / 3;
+  color: var(--text-faint);
+  /* The artwork sits on the neutral viewer surround, never on brand color. */
+  background: var(--viewer-neutral-gray);
+}
+.proof-thumb {
+  overflow: hidden;
+}
+.proof-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.proof-meta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+}
+.proof-name {
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: none;
+}
+.proof-name:hover {
+  text-decoration: underline;
+}
+
+.clamp-2,
+.clamp-3 {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+}
+.clamp-2 {
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.clamp-3 {
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+.stack-tight {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.drop-target {
+  position: relative;
+}
+.drop-target.dragging {
+  outline: 2px dashed var(--brand);
+  outline-offset: -8px;
+  border-radius: var(--radius-lg);
+}
+.drop-hint {
+  position: fixed;
+  inset: auto 0 var(--space-6);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 auto;
+  width: max-content;
+  padding: var(--space-4) var(--space-5);
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  pointer-events: none;
+}
+
+.render-state {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: var(--size-small);
+  color: var(--text-soft);
+}
+.render-state svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--warning);
+}
+.render-failed svg {
+  color: var(--danger);
+}
+
+/* ----- Upload tray ----- */
+
+.upload-tray {
+  position: fixed;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  z-index: 30;
+  width: min(380px, calc(100vw - 2 * var(--space-4)));
+  max-height: 50vh;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+}
+.upload-tray-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+.upload-tray ul {
+  margin: 0;
+  padding: var(--space-2) 0;
+  list-style: none;
+}
+.upload-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-4);
+}
+.upload-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.ok-icon {
+  color: var(--success);
+}
+.err-icon {
+  color: var(--danger);
+}
+.progress {
+  height: 4px;
+  overflow: hidden;
+  background: var(--bg-sunken);
+  border-radius: var(--radius-pill);
+}
+.progress span {
+  display: block;
+  height: 100%;
+  background: var(--brand);
+  transition: width var(--motion-fast) linear;
+}
