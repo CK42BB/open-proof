@@ -35,6 +35,22 @@ jobs:
       - name: Dependency license allowlist
         run: pnpm licenses:check
 
+  fuzz:
+    name: Render pipeline fuzz (200 malformed files)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Fuzz (main process never crashes; every job ends ready or with a typed error)
+        run: pnpm test:fuzz
+        env:
+          FUZZ_CASES: 200
+
   postgres:
     name: Server tests (PostgreSQL)
     runs-on: ubuntu-latest

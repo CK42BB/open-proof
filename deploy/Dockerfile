@@ -26,9 +26,12 @@ COPY . .
 RUN pnpm build
 
 # Produce a self-contained server bundle with production dependencies only.
+# License texts ship with the image (AGPL, LGPL and Apache-2.0 notice obligations).
 RUN pnpm --filter @opensuite/proof-server deploy --prod --legacy /out \
  && mkdir -p /out/web \
- && cp -r apps/web/dist /out/web/dist
+ && cp -r apps/web/dist /out/web/dist \
+ && node scripts/check-licenses.mjs --write \
+ && cp LICENSE NOTICE THIRD_PARTY_LICENSES.md /out/
 
 # ---- Runtime stage -------------------------------------------------------
 FROM node:22-bookworm-slim AS runtime
@@ -42,6 +45,11 @@ ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     OPROOF_DATA_DIR=/data \
     OPROOF_WEB_DIST=/app/web/dist
+
+# Fonts for text in SVG files (resvg uses system fonts; it never fetches remote ones).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends fonts-dejavu-core fonts-liberation2 \
+ && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY --from=build --chown=node:node /out /app

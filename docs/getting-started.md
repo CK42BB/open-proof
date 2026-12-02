@@ -34,7 +34,17 @@ The setup wizard asks for:
 1. **Your organization and owner account.** You'll sign in with this email and password. Use a password manager.
 2. **What you review most:** images, documents, video and audio, or a mix. This sets defaults such as the viewer background. You can change it later in **Administration → Organization**.
 
-You land on the home page with a short checklist.
+You land on **Projects**, with a short checklist for admins.
+
+## Review your first file
+
+1. **New project**, give it a name. You're its manager. Use **People** to add your team as managers, contributors (upload and comment) or viewers (look only).
+2. **Upload files**, drag them onto the page, or paste them. Each file becomes a proof. Large uploads can be paused and resume after a dropped connection.
+3. Open a proof. Pick a tool on the left: **Comment** (C) for a pin, **Rectangle** (R), **Ellipse** (E), **Arrow** (A), **Draw** (D), or **Highlight text** (T) on PDFs. Click or drag on the artwork, write your comment, choose **Everyone** or **Internal only**, and post.
+4. Everyone in the project sees new comments as they arrive. Reply, resolve or reopen from the comments panel on the right.
+5. Fixed something? **New version** uploads the next version of the same proof. Comments that were still open move to it at the same spots; you choose for each one whether to keep it, resolve it, or leave it on the earlier version.
+
+Keyboard only? Focus the artwork and press **Enter** to get a crosshair, move it with the arrow keys and press **Enter** to place the comment. Press **?** in the viewer for every shortcut.
 
 ## Next steps
 

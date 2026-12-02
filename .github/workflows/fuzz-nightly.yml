@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Nightly fuzzing of the ingest and render pipeline (ADR 0007): 5,000 mutated files, with a
+# different seed each night so coverage grows over time. A failure prints the seed to replay.
+name: Fuzz (nightly)
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      cases:
+        description: Number of cases
+        default: '5000'
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Fuzz
+        run: |
+          echo "Seed: $GITHUB_RUN_ID"
+          pnpm test:fuzz
+        env:
+          FUZZ_CASES: ${{ inputs.cases || '5000' }}
+          FUZZ_SEED: ${{ github.run_id }}

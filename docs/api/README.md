@@ -24,9 +24,27 @@ Errors are JSON: `{ "error": "<code>", "message": "<human-readable text>", "deta
 | 409    | `conflict`                                                             | For example, setup already done                                                                 |
 | 429    | `rate_limited`                                                         | Too many attempts; wait and retry                                                               |
 
+## Uploads (tus)
+
+Files go up over the [tus 1.0.0](https://tus.io/protocols/resumable-upload) resumable protocol at `/api/v1/uploads`, with the creation and termination extensions. Any tus client works; send the CSRF header with cookie sessions.
+
+1. `POST /api/v1/uploads` with `Upload-Length` and `Upload-Metadata` (base64 values): `filename`, and either `projectId` (optionally `folderId`) for a new proof or `proofId` (optionally `note`) for a new version. Accepted: JPEG, PNG, WebP, GIF, TIFF, AVIF, SVG, PDF, and .ai files saved with PDF compatibility. The response's `Location` is the upload URL.
+2. `PATCH <upload URL>` with `Upload-Offset` and `Content-Type: application/offset+octet-stream`. Send it in one request or in chunks. After a dropped connection, `HEAD <upload URL>` returns the `Upload-Offset` to resume from.
+3. When the last byte arrives, the server checks the real file type from its contents, records the SHA-256 and queues it for preparation. `GET <upload URL>` then returns `{ proofId, versionId, versionNumber, duplicateOf }`. `duplicateOf` is the number of an existing version with identical bytes (a warning, not an error). A file whose contents aren't a supported type gets `422` with an explanation.
+
+Unfinished uploads are removed after 24 hours.
+
+## Files
+
+- `GET /versions/:id/source` downloads the original (always as an attachment, with `Range` support).
+- Preview, thumbnail, Deep Zoom and text-layer URLs come from `version.pages[]`. They're immutable and private; cache them.
+
 ## Example
 
 ```sh
 # Public server information
 curl -s https://proof.example.com/api/v1/info
+
+# Projects you can see (cookie session shown; API tokens arrive in M5)
+curl -s -b cookies.txt https://proof.example.com/api/v1/projects
 ```
