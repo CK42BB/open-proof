@@ -100,6 +100,7 @@ export interface ProjectsTable {
   created_by: string;
   created_at: string;
   archived_at: string | null;
+  chat_webhook_url_enc: string | null;
 }
 
 export interface ProjectMembersTable {
@@ -129,6 +130,9 @@ export interface ProofsTable {
   owner_id: string;
   current_version_id: string | null;
   due_at: string | null;
+  on_new_version: string;
+  locked_at: string | null;
+  locked_by: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -231,6 +235,7 @@ export interface ThreadsTable {
   carried_from_id: string | null;
   ghost: Bool;
   position_changed: Bool;
+  author_type: string;
   author_id: string;
   created_at: string;
   updated_at: string;
@@ -239,6 +244,7 @@ export interface ThreadsTable {
 export interface CommentsTable {
   id: string;
   thread_id: string;
+  author_type: string;
   author_id: string;
   body: string;
   edited_at: string | null;
@@ -250,6 +256,179 @@ export interface CommentRevisionsTable {
   comment_id: string;
   body: string;
   edited_at: string;
+}
+
+// ----- Review loop: migration 0003_review_loop -----
+
+export interface GuestsTable {
+  id: string;
+  email: string;
+  name: string;
+  email_verified_at: string | null;
+  coached_at: string | null;
+  erased_at: string | null;
+  created_at: string;
+}
+
+export interface GuestSessionsTable {
+  id: string;
+  guest_id: string | null;
+  share_link_id: string | null;
+  token_hash: string;
+  ip: string;
+  user_agent: string;
+  verified_at: string | null;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+  hard_expires_at: string;
+}
+
+export interface SignInLinksTable {
+  id: string;
+  guest_id: string;
+  proof_id: string;
+  code_hash: string;
+  delivery: string;
+  expires_at: string;
+  used_at: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface EmailCodesTable {
+  id: string;
+  session_id: string;
+  email: string;
+  name: string;
+  code_hash: string;
+  attempts: number;
+  expires_at: string;
+  used_at: string | null;
+  created_at: string;
+}
+
+export interface ShareLinksTable {
+  id: string;
+  project_id: string;
+  target_type: string;
+  target_id: string;
+  token_hash: string;
+  token_enc: string;
+  label: string;
+  can_comment: Bool;
+  can_download: Bool;
+  can_decide: Bool;
+  password_hash: string | null;
+  require_verified_email: Bool;
+  expires_at: string | null;
+  created_by: string;
+  revoked_at: string | null;
+  created_at: string;
+}
+
+export interface ShareLinkEventsTable {
+  id: string;
+  share_link_id: string;
+  guest_id: string | null;
+  action: string;
+  proof_id: string | null;
+  ip: string | null;
+  created_at: string;
+}
+
+export interface ParticipantsTable {
+  proof_id: string;
+  principal_type: string;
+  principal_id: string;
+  role: string;
+  stage_position: number;
+  visible_to_guests: Bool;
+  allow_download: Bool;
+  invited_by: string | null;
+  invited_at: string;
+  last_viewed_version_id: string | null;
+  last_viewed_at: string | null;
+}
+
+export interface ProofStagesTable {
+  id: string;
+  proof_id: string;
+  position: number;
+  name: string;
+  rule: string;
+  quorum_n: number | null;
+  status: string;
+  outcome: string | null;
+  started_at: string | null;
+  due_at: string | null;
+  completed_at: string | null;
+  deadline_hours: number | null;
+  auto_start: Bool;
+  lock_on_approve: Bool;
+}
+
+export interface DecisionsTable {
+  id: string;
+  proof_id: string;
+  version_id: string;
+  version_number: number;
+  version_sha256: string;
+  stage_id: string;
+  stage_name: string;
+  principal_type: string;
+  principal_id: string;
+  principal_email_snapshot: string;
+  principal_name_snapshot: string;
+  decision: string;
+  note: string;
+  open_threads_count: number;
+  recorded_by_user_id: string | null;
+  on_behalf_reason: string | null;
+  ip: string | null;
+  user_agent: string | null;
+  created_at: string;
+  superseded_by: string | null;
+}
+
+export interface NotificationsTable {
+  id: string;
+  recipient_type: string;
+  recipient_id: string;
+  kind: string;
+  proof_id: string | null;
+  thread_id: string | null;
+  actor_type: string | null;
+  actor_id: string | null;
+  title: string;
+  text: string;
+  url: string;
+  urgent: Bool;
+  read_at: string | null;
+  emailed_at: string | null;
+  created_at: string;
+}
+
+export interface PushSubscriptionsTable {
+  id: string;
+  user_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  created_at: string;
+}
+
+export interface ProofFollowsTable {
+  proof_id: string;
+  user_id: string;
+  following: Bool;
+  created_at: string;
+}
+
+export interface CommentMentionsTable {
+  comment_id: string;
+  principal_type: string;
+  principal_id: string;
 }
 
 export interface Database {
@@ -272,4 +451,17 @@ export interface Database {
   threads: ThreadsTable;
   comments: CommentsTable;
   comment_revisions: CommentRevisionsTable;
+  guests: GuestsTable;
+  guest_sessions: GuestSessionsTable;
+  sign_in_links: SignInLinksTable;
+  email_codes: EmailCodesTable;
+  share_links: ShareLinksTable;
+  share_link_events: ShareLinkEventsTable;
+  participants: ParticipantsTable;
+  proof_stages: ProofStagesTable;
+  decisions: DecisionsTable;
+  notifications: NotificationsTable;
+  push_subscriptions: PushSubscriptionsTable;
+  proof_follows: ProofFollowsTable;
+  comment_mentions: CommentMentionsTable;
 }

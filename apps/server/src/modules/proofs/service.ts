@@ -20,7 +20,7 @@ import type {
   UsersTable,
 } from '../../db/schema.js';
 import { notFound } from '../../lib/errors.js';
-import { publishToProject } from '../../realtime/publish.js';
+import { publishToProof } from '../../realtime/publish.js';
 import { projectFor, type ProjectContext } from '../projects/service.js';
 import { rendererFor, type Format } from '../render/sniff.js';
 
@@ -121,7 +121,12 @@ export async function versionDto(ctx: Ctx, versionId: string): Promise<Version> 
 }
 
 /** Proof DTOs for many rows at once (lists of hundreds stay a handful of queries). */
-export async function toProofs(ctx: Ctx, rows: ProofsTable[]): Promise<Proof[]> {
+export async function toProofs(
+  ctx: Ctx,
+  rows: ProofsTable[],
+  /** False for guests: counts include only everyone-visible threads. */
+  internal = true,
+): Promise<Proof[]> {
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
   const currentIds = rows.map((r) => r.current_version_id).filter((x): x is string => !!x);
@@ -135,15 +140,13 @@ export async function toProofs(ctx: Ctx, rows: ProofsTable[]): Promise<Proof[]> 
     .where('proof_id', 'in', ids)
     .groupBy('proof_id')
     .execute();
-  const open = currentIds.length
-    ? await ctx.db
-        .selectFrom('threads')
-        .select(['version_id', (eb) => eb.fn.countAll<number>().as('n')])
-        .where('version_id', 'in', currentIds)
-        .where('status', '=', 'open')
-        .groupBy('version_id')
-        .execute()
-    : [];
+  let openQ = ctx.db
+    .selectFrom('threads')
+    .select(['version_id', (eb) => eb.fn.countAll<number>().as('n')])
+    .where('version_id', 'in', currentIds)
+    .where('status', '=', 'open');
+  if (!internal) openQ = openQ.where('visibility', '=', 'everyone');
+  const open = currentIds.length ? await openQ.groupBy('version_id').execute() : [];
   const vcount = new Map(vc.map((r) => [r.proof_id, Number(r.n)]));
   const ocount = new Map(open.map((r) => [r.version_id, Number(r.n)]));
   return rows.map((r) => ({
@@ -156,6 +159,7 @@ export async function toProofs(ctx: Ctx, rows: ProofsTable[]): Promise<Proof[]> 
     status: r.status as Proof['status'],
     ownerId: r.owner_id,
     dueAt: r.due_at,
+    lockedAt: r.locked_at,
     currentVersion: r.current_version_id ? (versions.get(r.current_version_id) ?? null) : null,
     versionCount: vcount.get(r.id) ?? 0,
     openThreadCount: r.current_version_id ? (ocount.get(r.current_version_id) ?? 0) : 0,
@@ -164,13 +168,13 @@ export async function toProofs(ctx: Ctx, rows: ProofsTable[]): Promise<Proof[]> 
   }));
 }
 
-export async function proofDto(ctx: Ctx, proofId: string): Promise<Proof> {
+export async function proofDto(ctx: Ctx, proofId: string, internal = true): Promise<Proof> {
   const row = await ctx.db
     .selectFrom('proofs')
     .selectAll()
     .where('id', '=', proofId)
     .executeTakeFirstOrThrow();
-  return (await toProofs(ctx, [row]))[0]!;
+  return (await toProofs(ctx, [row], internal))[0]!;
 }
 
 export interface ProofContext extends ProjectContext {
@@ -212,13 +216,24 @@ export async function versionFor(
   return { ...pc, version };
 }
 
+/** Proof events to everyone who can see the proof; guests get their own counts. */
 export async function publishProof(
   ctx: Ctx,
   proofId: string,
   type: 'proof.created' | 'proof.updated',
 ) {
   const proof = await proofDto(ctx, proofId);
-  await publishToProject(ctx, proof.projectId, type, { proof });
+  const ref = { id: proof.id, project_id: proof.projectId };
+  let guestView: Proof | null = null;
+  await publishToProof(
+    ctx,
+    ref,
+    type,
+    { proof },
+    {
+      forGuest: async () => ({ proof: (guestView ??= await proofDto(ctx, proofId, false)) }),
+    },
+  );
 }
 
 /** Originals and renditions are removed after the rows (a failure leaves only orphaned files). */

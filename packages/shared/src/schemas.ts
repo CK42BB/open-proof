@@ -48,6 +48,8 @@ export const TotpEnableInput = z.object({
 });
 export const TotpDisableInput = z.object({ code: z.string().max(32) });
 
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use 24-hour time such as 18:30');
+
 export const UpdateProfileInput = z
   .object({
     displayName,
@@ -56,6 +58,9 @@ export const UpdateProfileInput = z
       .object({
         theme: z.enum(['system', 'light', 'dark']),
         density: z.enum(['comfortable', 'compact']),
+        emailNotifications: z.boolean(),
+        emailDelayMinutes: z.number().int().min(0).max(1440),
+        quietHours: z.object({ enabled: z.boolean(), start: hhmm, end: hhmm }),
       })
       .partial(),
   })
@@ -84,6 +89,8 @@ export const UpdateOrgSettingsInput = z
     reviewFocus,
     defaultCanvas: z.enum(['neutral-gray', 'dark-gray', 'black', 'white', 'checker']),
     maxUploadMb: z.number().int().min(1).max(1_048_576),
+    confirmOpenComments: z.boolean(),
+    privacyNoticeUrl: z.union([z.literal(''), z.url({ protocol: /^https?$/ }).max(2000)]),
   })
   .partial();
 
@@ -100,7 +107,14 @@ export const CreateProjectInput = z.object({
   dueAt: isoDate.nullable().optional(),
 });
 export const UpdateProjectInput = z
-  .object({ name, description, dueAt: isoDate.nullable(), archived: z.boolean() })
+  .object({
+    name,
+    description,
+    dueAt: isoDate.nullable(),
+    archived: z.boolean(),
+    /** OpenChat incoming-webhook URL (org admins only; stored encrypted). Empty clears it. */
+    chatWebhookUrl: z.union([z.literal(''), z.url({ protocol: /^https?$/ }).max(2000)]),
+  })
   .partial();
 
 export const AddProjectMemberInput = z.object({ userId: id, role: projectRole });
@@ -131,6 +145,12 @@ export const UploadMetadata = z
 export const commentBody = z.string().trim().min(1, 'Write a comment').max(10_000);
 export const annotationColor = z.number().int().min(1).max(8);
 
+/** People mentioned in a comment (chosen from the proof's people list). */
+export const Mentions = z
+  .array(z.object({ type: z.enum(['user', 'guest']), id }))
+  .max(20)
+  .default([]);
+
 export const CreateThreadInput = z.object({
   page: z.number().int().min(0).max(100_000).default(0),
   /** Omit for a general comment that isn't placed on the artwork. */
@@ -142,6 +162,7 @@ export const CreateThreadInput = z.object({
   color: annotationColor.default(1),
   visibility: z.enum(['everyone', 'internal']).default('everyone'),
   body: commentBody,
+  mentions: Mentions,
 });
 
 export const UpdateThreadInput = z
@@ -154,7 +175,7 @@ export const UpdateThreadInput = z
   })
   .partial();
 
-export const CreateCommentInput = z.object({ body: commentBody });
+export const CreateCommentInput = z.object({ body: commentBody, mentions: Mentions });
 export const UpdateCommentInput = z.object({ body: commentBody });
 
 export const CarryForwardInput = z.object({
@@ -162,3 +183,109 @@ export const CarryForwardInput = z.object({
     .array(z.object({ threadId: id, action: z.enum(['carry', 'resolve', 'leave']) }))
     .max(5000),
 });
+
+// ----- Review loop (M2) -----
+
+export const participantRole = z.enum(['reviewer', 'decision_maker', 'viewer']);
+export const decision = z.enum([
+  'approved',
+  'approved_with_changes',
+  'changes_required',
+  'not_relevant',
+]);
+export const rule = z.enum(['all', 'any', 'decision_maker', 'quorum']);
+
+/** A reviewer: an existing user, or an email (unknown emails become guests). */
+export const ReviewerInput = z
+  .object({
+    userId: id.optional(),
+    email: email.optional(),
+    name: displayName.optional(),
+    role: participantRole.default('reviewer'),
+    /** Guests may download the original (off by default, PRD S-6). */
+    allowDownload: z.boolean().default(false),
+  })
+  .refine((r) => !!r.userId !== !!r.email, { message: 'Give either a person or an email' });
+
+export const SendForReviewInput = z.object({
+  reviewers: z.array(ReviewerInput).max(100).default([]),
+  rule: rule.default('all'),
+  quorumN: z.number().int().min(1).max(100).nullable().default(null),
+  dueAt: isoDate.nullable().default(null),
+  /** Shown in the invitation ("What changed", what to look at). */
+  message: z.string().trim().max(2000).default(''),
+});
+
+export const AddParticipantsInput = z.object({
+  reviewers: z.array(ReviewerInput).min(1).max(100),
+  message: z.string().trim().max(2000).default(''),
+});
+
+export const UpdateParticipantInput = z
+  .object({ role: participantRole, visibleToGuests: z.boolean(), allowDownload: z.boolean() })
+  .partial();
+
+export const UpdateReviewInput = z
+  .object({ rule, quorumN: z.number().int().min(1).max(100).nullable(), dueAt: isoDate.nullable() })
+  .partial();
+
+export const DecideInput = z.object({
+  versionId: id,
+  decision,
+  note: z.string().trim().max(4000).default(''),
+  /** The open-comment count the person saw and accepted (PRD D-11). */
+  confirmOpenComments: z.number().int().min(0).optional(),
+});
+
+export const UnlockInput = z.object({ reason: z.string().trim().min(1, 'Say why').max(500) });
+
+export const CreateShareLinkInput = z.object({
+  targetType: z.enum(['proof', 'folder']),
+  targetId: id,
+  label: z.string().trim().max(120).default(''),
+  canComment: z.boolean().default(true),
+  canDownload: z.boolean().default(false),
+  canDecide: z.boolean().default(false),
+  password: z.string().min(6, 'Use at least 6 characters').max(256).optional(),
+  requireVerifiedEmail: z.boolean().default(false),
+  expiresAt: isoDate.nullable().default(null),
+});
+
+export const UpdateShareLinkInput = z
+  .object({
+    label: z.string().trim().max(120),
+    expiresAt: isoDate.nullable(),
+    revoked: z.literal(true),
+  })
+  .partial();
+
+// Guest flows. Codes arrive in the URL fragment, never in a query string (kept out of logs).
+export const RedeemInput = z.object({ code: z.string().min(16).max(128) });
+export const OpenShareLinkInput = z.object({
+  token: z.string().min(16).max(128),
+  password: z.string().max(256).optional(),
+});
+export const IdentifyInput = z.object({ name: displayName, email });
+export const VerifyCodeInput = z.object({
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Enter the 6-digit code'),
+});
+export const UpdateGuestMeInput = z
+  .object({ name: displayName, coached: z.literal(true) })
+  .partial();
+export const RequestAccessInput = z.object({
+  proofId: id,
+  email,
+  name: displayName,
+  note: z.string().trim().max(1000).default(''),
+});
+
+export const PushSubscriptionInput = z.object({
+  endpoint: z.url({ protocol: /^https$/ }).max(2000),
+  keys: z.object({ p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100) }),
+});
+
+export const ReadNotificationsInput = z.object({ ids: z.array(id).max(500).optional() });
+export const FollowInput = z.object({ following: z.boolean() });

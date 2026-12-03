@@ -9,7 +9,7 @@ import type { Ctx } from '../../context.js';
 import type { ProofVersionsTable, RenderJobsTable, RenditionsTable } from '../../db/schema.js';
 import { ulid } from '../../lib/ids.js';
 import { isoIn, nowIso } from '../../lib/time.js';
-import { publishToProject } from '../../realtime/publish.js';
+import { publishToProof } from '../../realtime/publish.js';
 import { kindFor, publishProof, renditionPrefix, versionDto } from '../proofs/service.js';
 import { killAllWorkers, runIsolated } from './runner.js';
 import { rendererFor, type Format } from './sniff.js';
@@ -190,7 +190,7 @@ export class RenderQueue {
       const now = Date.now();
       if (now - lastSent < 500 && p < 1) return;
       lastSent = now;
-      void publishToProject(ctx, proof.project_id, 'render.progress', {
+      void publishToProof(ctx, proof, 'render.progress', {
         versionId: version.id,
         proofId: proof.id,
         progress: p,
@@ -229,7 +229,7 @@ export class RenderQueue {
       await this.store(job, version, outDir, output);
       await this.finishJob(job.id, 'done', null);
       const v = await versionDto(ctx, version.id);
-      await publishToProject(ctx, proof.project_id, 'render.ready', { version: v });
+      await publishToProof(ctx, proof, 'render.ready', { version: v });
       await publishProof(ctx, proof.id, 'proof.updated');
       for (const hook of this.hooks)
         await hook(version.id).catch((err) =>
@@ -295,7 +295,12 @@ export class RenderQueue {
       .execute();
     await this.finishJob(job.id, 'failed', code);
     const v = await versionDto(this.ctx, version.id);
-    await publishToProject(this.ctx, projectId, 'render.failed', { version: v });
+    await publishToProof(
+      this.ctx,
+      { id: version.proof_id, project_id: projectId },
+      'render.failed',
+      { version: v },
+    );
     await publishProof(this.ctx, version.proof_id, 'proof.updated');
   }
 

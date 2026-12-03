@@ -8,6 +8,7 @@ import type { Config } from '../config.js';
 import type { Database } from './schema.js';
 import * as m0001 from './migrations/0001_core.js';
 import * as m0002 from './migrations/0002_proof_core.js';
+import * as m0003 from './migrations/0003_review_loop.js';
 
 export type Dialect = 'sqlite' | 'postgres';
 export type DB = Kysely<Database>;
@@ -44,6 +45,7 @@ export async function openDatabase(config: Config): Promise<DbHandle> {
 export const MIGRATIONS: Record<string, { up: (db: Kysely<any>, d: Dialect) => Promise<void> }> = {
   '0001_core': m0001,
   '0002_proof_core': m0002,
+  '0003_review_loop': m0003,
 };
 
 export async function migrate(handle: DbHandle): Promise<string[]> {

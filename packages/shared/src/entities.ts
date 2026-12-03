@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Wire-format entity types shared by server and clients.
 import type { Shape } from './geometry.js';
+import type { DecideBlocker, ParticipantRole } from './permissions.js';
+import type { Decision, Outcome, Rule, StageStatus } from './workflow.js';
 
 /**
  * Internal account roles. External reviewers are not users: they are a separate
@@ -38,11 +40,20 @@ export interface Me extends User {
 export interface UserPreferences {
   theme: 'system' | 'light' | 'dark';
   density: 'comfortable' | 'compact';
+  /** Email for review requests and mentions, plus a digest of everything else (PRD N-2). */
+  emailNotifications: boolean;
+  /** Minutes an unread notification waits before it goes into the email digest. */
+  emailDelayMinutes: number;
+  /** No push or email during these hours (in the user's timezone), PRD N-4. */
+  quietHours: { enabled: boolean; start: string; end: string };
 }
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
   theme: 'system',
   density: 'comfortable',
+  emailNotifications: true,
+  emailDelayMinutes: 30,
+  quietHours: { enabled: false, start: '19:00', end: '08:00' },
 };
 
 export interface Invite {
@@ -93,6 +104,10 @@ export interface OrgSettings {
   /** The owner asked for the example project during setup (seeded once M1 ships proofs). */
   sampleProjectRequested: boolean;
   maxUploadMb: number;
+  /** Ask "Approve anyway?" when open comments exist (PRD D-11). */
+  confirmOpenComments: boolean;
+  /** Link to the organization's privacy notice, shown to guests (empty: the built-in text). */
+  privacyNoticeUrl: string;
 }
 
 export interface ServerInfo {
@@ -103,6 +118,11 @@ export interface ServerInfo {
   oidc: { enabled: boolean; label: string };
   ssoOnly: boolean;
   maxUploadMb: number;
+  /** Outgoing email is configured (sign-in links and codes can be sent). */
+  email: boolean;
+  /** Public key for Web Push subscriptions. */
+  vapidPublicKey: string;
+  privacyNoticeUrl: string;
 }
 
 export interface Page<T> {
@@ -129,6 +149,8 @@ export interface Project {
   myRole: ProjectRole;
   proofCount: number;
   memberCount: number;
+  /** Review events post to an OpenChat channel (the URL itself is never sent back). */
+  chatConnected: boolean;
 }
 
 export interface ProjectMember {
@@ -231,8 +253,11 @@ export interface Proof {
   status: ProofStatus;
   ownerId: string;
   dueAt: string | null;
+  /** Approved and locked: no new comments, versions or decisions until a manager unlocks. */
+  lockedAt: string | null;
   currentVersion: Version | null;
   versionCount: number;
+  /** Open threads on the current version that the caller can see. */
   openThreadCount: number;
   createdAt: string;
   updatedAt: string;
@@ -241,10 +266,14 @@ export interface Proof {
 export type ThreadVisibility = 'everyone' | 'internal';
 export type ThreadStatus = 'open' | 'resolved';
 
+/** Who did something: an internal user or an external reviewer (guest, ADR 0010). */
+export type PrincipalType = 'user' | 'guest';
+
 export interface Comment {
   id: string;
   /** The conversation (root thread) this comment belongs to. */
   threadId: string;
+  authorType: PrincipalType;
   authorId: string;
   body: string;
   editedAt: string | null;
@@ -276,6 +305,7 @@ export interface Thread {
   ghost: boolean;
   /** Carried onto a page that's missing or changed shape. */
   positionChanged: boolean;
+  authorType: PrincipalType;
   authorId: string;
   createdAt: string;
   comments: Comment[];
@@ -301,4 +331,162 @@ export interface UploadStatus {
   /** Version number on this proof with the same SHA-256, if any (warn, don't block). */
   duplicateOf: number | null;
   error: { code: string; message: string } | null;
+}
+
+// ----- Review loop (M2) -----
+
+/**
+ * Someone the caller may see on a proof. Guests never receive internal people's emails, and
+ * only see internal people who take part in everyone-visible conversations or the review.
+ */
+export interface Person {
+  type: PrincipalType;
+  id: string;
+  name: string;
+  /** Only for internal callers, and for a guest's own entry. */
+  email: string | null;
+}
+
+export interface Participant {
+  person: Person;
+  role: ParticipantRole;
+  /** Guests see this participant (internal people can stay hidden from clients). */
+  visibleToGuests: boolean;
+  invitedAt: string;
+  /** Latest decision on the current version in the active (or last) stage. */
+  decision: Decision | null;
+  decidedAt: string | null;
+}
+
+export interface ReviewStage {
+  id: string;
+  position: number;
+  name: string;
+  rule: Rule;
+  quorumN: number | null;
+  status: StageStatus;
+  outcome: Outcome | null;
+  startedAt: string | null;
+  dueAt: string | null;
+  completedAt: string | null;
+}
+
+/** Everything the decision bar and review panel need, filtered for the caller. */
+export interface ReviewState {
+  proofId: string;
+  status: ProofStatus;
+  lockedAt: string | null;
+  stage: ReviewStage | null;
+  participants: Participant[];
+  /** The caller's own position. */
+  me: {
+    participantRole: ParticipantRole | null;
+    decision: Decision | null;
+    /** Null when the caller can decide now. */
+    blocker: DecideBlocker | null;
+    canManage: boolean;
+  };
+  /** Open everyone-visible threads on the current version (what the decision guard counts). */
+  openThreadCount: number;
+}
+
+/** One entry of the append-only decision record (PRD D-7). */
+export interface DecisionRecord {
+  id: string;
+  proofId: string;
+  versionId: string;
+  versionNumber: number;
+  versionSha256: string;
+  stageName: string;
+  principalType: PrincipalType;
+  principalId: string;
+  name: string;
+  /** Internal callers only. */
+  email: string | null;
+  decision: Decision;
+  note: string;
+  openThreadsCount: number;
+  /** Internal callers only. */
+  ip: string | null;
+  userAgent: string | null;
+  createdAt: string;
+  supersededBy: string | null;
+}
+
+export interface ShareLink {
+  id: string;
+  targetType: 'proof' | 'folder';
+  targetId: string;
+  projectId: string;
+  label: string;
+  canComment: boolean;
+  canDownload: boolean;
+  canDecide: boolean;
+  hasPassword: boolean;
+  requireVerifiedEmail: boolean;
+  expiresAt: string | null;
+  createdBy: string;
+  revokedAt: string | null;
+  createdAt: string;
+  /** Full URL, for people who can manage the link. */
+  url: string | null;
+  /** Visits and comments through this link (access log summary). */
+  visits: number;
+}
+
+/** A guest's view of themselves. */
+export interface GuestMe {
+  id: string;
+  email: string | null;
+  name: string;
+  identified: boolean;
+  verified: boolean;
+  recentlyVerified: boolean;
+  coached: boolean;
+  /** Proofs this session can open. */
+  proofIds: string[];
+  /** Set when the session came through a share link. */
+  shareLink: {
+    id: string;
+    canComment: boolean;
+    canDownload: boolean;
+    canDecide: boolean;
+    requireVerifiedEmail: boolean;
+  } | null;
+}
+
+/** The caller: an internal user, or a guest. */
+export type Viewer = { type: 'user'; user: Me } | { type: 'guest'; guest: GuestMe };
+
+export type NotificationKind =
+  | 'review_requested'
+  | 'mention'
+  | 'reply'
+  | 'new_version'
+  | 'decision'
+  | 'changes_required'
+  | 'approved'
+  | 'overdue'
+  | 'access_requested';
+
+export interface Notification {
+  id: string;
+  kind: NotificationKind;
+  proofId: string | null;
+  threadId: string | null;
+  actor: { type: PrincipalType; id: string; name: string } | null;
+  title: string;
+  text: string;
+  url: string;
+  read: boolean;
+  createdAt: string;
+}
+
+/** One row of My reviews (PRD Q-1). */
+export interface MyReview {
+  proof: Proof;
+  projectName: string;
+  stage: ReviewStage;
+  role: ParticipantRole;
+  overdue: boolean;
 }

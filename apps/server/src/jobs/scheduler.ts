@@ -3,12 +3,19 @@
 // Renders have their own persisted queue (modules/render/queue.ts).
 import type { Ctx } from '../context.js';
 import { cleanupUploads } from '../modules/uploads/routes.js';
+import { sendDigests } from '../modules/notifications/service.js';
 import { nowIso } from '../lib/time.js';
 
 export async function cleanupExpired(ctx: Ctx) {
   const now = nowIso();
   await ctx.db.deleteFrom('sessions').where('expires_at', '<', now).execute();
   await ctx.db.deleteFrom('kv').where('expires_at', '<', now).execute();
+  await ctx.db.deleteFrom('guest_sessions').where('expires_at', '<', now).execute();
+  await ctx.db.deleteFrom('email_codes').where('expires_at', '<', now).execute();
+  await ctx.db.deleteFrom('sign_in_links').where('expires_at', '<', now).execute();
+  // Guest session IPs and user agents are kept for 30 days at most (PRD privacy notes).
+  const month = new Date(Date.now() - 30 * 24 * 3_600_000).toISOString();
+  await ctx.db.deleteFrom('guest_sessions').where('last_seen_at', '<', month).execute();
 }
 
 interface Job {
@@ -19,6 +26,7 @@ interface Job {
 
 const JOBS: Job[] = [
   { name: 'cleanup-expired', everyMs: 60 * 60_000, run: cleanupExpired },
+  { name: 'email-digests', everyMs: 60_000, run: sendDigests },
   {
     name: 'cleanup-uploads',
     everyMs: 60 * 60_000,

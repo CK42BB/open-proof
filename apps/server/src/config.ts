@@ -4,7 +4,7 @@
 // brand env prefix (`brand.products.proof.envPrefix`), so a rename never touches this file.
 // Shared suite variables (DATABASE_URL, S3_*, SMTP_*, OIDC_*) are unprefixed (SUITE-PLAN §6).
 // Reference: docs/admin-guide.md#configuration.
-import { randomBytes } from 'node:crypto';
+import { createECDH, randomBytes } from 'node:crypto';
 import { availableParallelism } from 'node:os';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -75,6 +75,10 @@ const SharedEnv = z.object({
   SMTP_URL: opt,
   SMTP_FROM: opt,
 
+  VAPID_PUBLIC_KEY: opt,
+  VAPID_PRIVATE_KEY: opt,
+  VAPID_SUBJECT: opt,
+
   OIDC_ISSUER: url('idp'),
   OIDC_CLIENT_ID: opt,
   OIDC_CLIENT_SECRET: opt,
@@ -126,6 +130,8 @@ export interface Config {
     forcePathStyle: boolean;
   };
   smtp: null | { url: string; from: string };
+  /** Web Push keys: from the environment, or generated once and kept in the data directory. */
+  vapid: { publicKey: string; privateKey: string; subject: string };
   oidc: null | {
     issuer: string;
     clientId: string;
@@ -133,6 +139,16 @@ export interface Config {
     label: string;
     autoCreate: boolean;
     allowedDomains: string[];
+  };
+}
+
+/** Generate a P-256 VAPID key pair (base64url, uncompressed public key) without external deps. */
+export function generateVapidKeys() {
+  const ecdh = createECDH('prime256v1');
+  ecdh.generateKeys();
+  return {
+    publicKey: ecdh.getPublicKey().toString('base64url'),
+    privateKey: ecdh.getPrivateKey().toString('base64url'),
   };
 }
 
@@ -189,6 +205,12 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   if (contentUrl && new URL(contentUrl).origin === new URL(publicUrl).origin) {
     throw new Error(
       `Invalid configuration:\n  - ${envKey('CONTENT_URL')}: must be a different origin from ${envKey('PUBLIC_URL')}, e.g. https://content.example.com`,
+    );
+  }
+
+  if (production && se.SMTP_URL?.startsWith('outbox:')) {
+    throw new Error(
+      'Invalid configuration:\n  - SMTP_URL: "outbox:" only writes mail to a file for development and tests. Set an smtp:// or smtps:// URL.',
     );
   }
 
@@ -254,6 +276,19 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
           forcePathStyle: se.S3_FORCE_PATH_STYLE,
         }
       : null,
+    vapid: {
+      ...(se.VAPID_PUBLIC_KEY && se.VAPID_PRIVATE_KEY
+        ? { publicKey: se.VAPID_PUBLIC_KEY, privateKey: se.VAPID_PRIVATE_KEY }
+        : (JSON.parse(
+            persisted(dataDir, 'vapid.json', () => JSON.stringify(generateVapidKeys())),
+          ) as { publicKey: string; privateKey: string })),
+      // Push services want an https URL or a mailto: contact.
+      subject:
+        se.VAPID_SUBJECT ??
+        (publicUrl.startsWith('https://')
+          ? publicUrl
+          : `mailto:admin@${new URL(publicUrl).hostname}`),
+    },
     smtp: se.SMTP_URL
       ? {
           url: se.SMTP_URL,

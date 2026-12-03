@@ -13,6 +13,8 @@ export const DEFAULT_SETTINGS: OrgSettings = {
   defaultCanvas: 'neutral-gray',
   sampleProjectRequested: false,
   maxUploadMb: 5120,
+  confirmOpenComments: true,
+  privacyNoticeUrl: '',
 };
 
 /** Settings never sent to clients. */

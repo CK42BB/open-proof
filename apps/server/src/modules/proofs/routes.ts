@@ -4,8 +4,9 @@
 import type { FastifyReply } from 'fastify';
 import type { FastifyInstance } from 'fastify';
 import {
-  canDownloadOriginal,
+  canDownloadSource,
   canEditProjectContent,
+  seesInternal,
   UpdateProofInput,
   type Proof,
   type Version,
@@ -16,7 +17,10 @@ import { conflict, forbidden, HttpError, notFound } from '../../lib/errors.js';
 import { route } from '../../lib/route.js';
 import { nowIso } from '../../lib/time.js';
 import { publishToProject } from '../../realtime/publish.js';
+import { userPrincipal, type Principal } from '../../lib/principal.js';
 import { audit } from '../admin/audit.js';
+import { logLinkEvent } from '../sharing/service.js';
+import { proofAccess, versionAccess } from './access.js';
 import { folderIn, projectFor } from '../projects/service.js';
 import {
   deleteProofFiles,
@@ -77,9 +81,10 @@ export function proofRoutes(app: FastifyInstance, ctx: Ctx) {
     url: '/proofs/:id',
     summary: 'One proof with its current version',
     tags: ['proofs'],
-    handler: async ({ params, user }): Promise<Proof> => {
-      const pc = await proofFor(ctx, user, params.id!);
-      return proofDto(ctx, pc.proof.id);
+    guests: true,
+    handler: async ({ params, principal }): Promise<Proof> => {
+      const pa = await proofAccess(ctx, principal, params.id!);
+      return proofDto(ctx, pa.proof.id, seesInternal(pa.grant));
     },
   });
 
@@ -139,8 +144,9 @@ export function proofRoutes(app: FastifyInstance, ctx: Ctx) {
     url: '/proofs/:id/versions',
     summary: 'The version stack, newest first',
     tags: ['proofs'],
-    handler: async ({ params, user }): Promise<{ items: Version[] }> => {
-      const pc = await proofFor(ctx, user, params.id!);
+    guests: true,
+    handler: async ({ params, principal }): Promise<{ items: Version[] }> => {
+      const pc = await proofAccess(ctx, principal, params.id!);
       const rows = await ctx.db
         .selectFrom('proof_versions')
         .selectAll()
@@ -156,8 +162,9 @@ export function proofRoutes(app: FastifyInstance, ctx: Ctx) {
     url: '/versions/:id',
     summary: 'One version, with page sizes and rendition URLs',
     tags: ['proofs'],
-    handler: async ({ params, user }): Promise<Version> => {
-      const vc = await versionFor(ctx, user, params.id!);
+    guests: true,
+    handler: async ({ params, principal }): Promise<Version> => {
+      const vc = await versionAccess(ctx, principal, params.id!);
       return versionDto(ctx, vc.version.id);
     },
   });
@@ -194,6 +201,7 @@ export function proofRoutes(app: FastifyInstance, ctx: Ctx) {
       summary: 'Download the original file (attachment; supports Range requests)',
       tags: ['proofs'],
       auth: 'user',
+      guests: true,
     },
     {
       method: 'GET',
@@ -202,14 +210,42 @@ export function proofRoutes(app: FastifyInstance, ctx: Ctx) {
         'A rendition (preview, thumbnail, text layer, Deep Zoom descriptor or tile); URLs come from the version',
       tags: ['proofs'],
       auth: 'user',
+      guests: true,
     },
   );
 
+  const callerOf = (req: {
+    auth: { user: Parameters<typeof userPrincipal>[0] } | null;
+    guest: Principal | null;
+  }): Principal => {
+    if (req.auth) return userPrincipal(req.auth.user);
+    if (req.guest) return req.guest;
+    throw new HttpError(401, 'unauthorized', 'Authentication required');
+  };
+
   // Originals: attachment downloads, with byte ranges so pdf.js can stream large PDFs.
+  // Guests download only when their invitation or link allows it (off by default, PRD S-6).
   app.get('/versions/:id/source', async (req, reply) => {
-    if (!req.auth) throw new HttpError(401, 'unauthorized', 'Authentication required');
-    const vc = await versionFor(ctx, req.auth.user, (req.params as { id: string }).id);
-    if (!canDownloadOriginal(vc.actor, vc.access)) throw notFound('Version');
+    const principal = callerOf(req);
+    const vc = await versionAccess(ctx, principal, (req.params as { id: string }).id);
+    if (!canDownloadSource(vc.grant)) throw notFound('Version');
+    // pdf.js reads PDFs in ranges for viewing; only a whole-file request counts as a download.
+    if (!req.headers.range) {
+      if (principal.type === 'guest' && principal.link)
+        await logLinkEvent(ctx, principal.link.id, 'download', {
+          guestId: principal.guest?.id ?? null,
+          proofId: vc.proof.id,
+          ip: req.ip,
+        });
+      await audit(ctx, {
+        actorId: principal.type === 'user' ? principal.id : null,
+        action: 'version.download',
+        targetType: 'version',
+        targetId: vc.version.id,
+        metadata: { principalType: principal.type, principalId: principal.id },
+        ip: req.ip,
+      });
+    }
     const st = await ctx.storage.stat(vc.version.source_key);
     if (!st) throw notFound('File');
     const size = st.size;
@@ -238,10 +274,10 @@ export function proofRoutes(app: FastifyInstance, ctx: Ctx) {
 
   // Renditions: content-addressed by render job id, so they're cached as immutable.
   app.get('/versions/:id/r/*', async (req, reply) => {
-    if (!req.auth) throw new HttpError(401, 'unauthorized', 'Authentication required');
+    const principal = callerOf(req);
     const { id, '*': rel } = req.params as { id: string; '*': string };
     if (!RENDITION_PATH.test(rel)) throw notFound('File');
-    const vc = await versionFor(ctx, req.auth.user, id);
+    const vc = await versionAccess(ctx, principal, id);
     if (!rel.startsWith(`${vc.version.render_rev}/`)) throw notFound('File');
     const key = `proofs/${vc.version.proof_id}/v${vc.version.number}/r/${rel}`;
     const st = await ctx.storage.stat(key);

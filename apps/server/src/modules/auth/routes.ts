@@ -80,6 +80,9 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         oidc: { enabled: !!ctx.config.oidc, label: ctx.config.oidc?.label ?? '' },
         ssoOnly: ssoOnly(ctx),
         maxUploadMb: s.maxUploadMb,
+        email: !!ctx.config.smtp,
+        vapidPublicKey: ctx.config.vapid.publicKey,
+        privacyNoticeUrl: s.privacyNoticeUrl,
       };
     },
   });
