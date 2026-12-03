@@ -16,7 +16,8 @@ interface ProjectsState {
   /** Proofs by project id (all folders). */
   proofs: Record<string, Proof[]>;
   /** Render progress by version id (0..1), while a version is being prepared. */
-  progress: Record<string, number>;
+  /** Render progress by version id (a Map, so ids from events never touch object keys). */
+  progress: Map<string, number>;
   loadProjects(): Promise<void>;
   loadProject(id: string): Promise<ProjectDetail>;
   loadProofs(projectId: string): Promise<void>;
@@ -36,7 +37,7 @@ export const useProjects = create<ProjectsState>((set, get) => ({
   projects: null,
   details: {},
   proofs: {},
-  progress: {},
+  progress: new Map(),
 
   async loadProjects() {
     const r = await api.get<{ items: Project[] }>('/projects');
@@ -126,8 +127,8 @@ export const useProjects = create<ProjectsState>((set, get) => ({
 
   versionChanged(v) {
     set((s) => {
-      const progress = { ...s.progress };
-      if (v.renderStatus !== 'processing') delete progress[v.id];
+      const progress = new Map(s.progress);
+      if (v.renderStatus !== 'processing') progress.delete(v.id);
       const proofs: Record<string, Proof[]> = {};
       for (const [pid, list] of Object.entries(s.proofs))
         proofs[pid] = list.map((p) =>
@@ -139,5 +140,5 @@ export const useProjects = create<ProjectsState>((set, get) => ({
 }));
 
 export function setRenderProgress(versionId: string, progress: number) {
-  useProjects.setState((s) => ({ progress: { ...s.progress, [versionId]: progress } }));
+  useProjects.setState((s) => ({ progress: new Map(s.progress).set(versionId, progress) }));
 }

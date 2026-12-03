@@ -12,16 +12,25 @@ const MAX_EDGE = 8192;
 /**
  * Defence in depth before parsing: remove scripts and foreignObject, and drop every reference
  * that isn't an in-document fragment or a data: URI, so a file can't pull other files from disk.
+ * resvg never runs scripts and the result is never served as markup; this only narrows what the
+ * parser sees. Removal repeats until nothing changes, so nested or split tags can't reassemble.
  */
+const STRIP = [
+  /<(script|foreignObject)\b[\s\S]*?<\/\1\b[^>]*>/gi, // element with its content
+  /<\/?(?:script|foreignObject)\b[^>]*>?/gi, // any leftover open, close or self-closing tag
+  /((?:xlink:)?href|src)\s*=\s*(["'])(?!\s*(?:#|data:image\/))[^"']*\2/gi,
+  /url\(\s*(["']?)(?!\s*#)[^)]*\1\s*\)/gi,
+  /@import[^;]*;?/gi,
+] as const;
+const REPLACE = ['', '', '$1=""', 'none', ''] as const;
+
 export function sanitizeSvg(svg: string): string {
-  return svg
-    .replace(/<script[\s\S]*?<\/script\s*>/gi, '')
-    .replace(/<script[^>]*\/>/gi, '')
-    .replace(/<foreignObject[\s\S]*?<\/foreignObject\s*>/gi, '')
-    .replace(/<foreignObject[^>]*\/>/gi, '')
-    .replace(/((?:xlink:)?href|src)\s*=\s*(["'])(?!\s*(?:#|data:image\/))[^"']*\2/gi, '$1=""')
-    .replace(/url\(\s*(["']?)(?!\s*#)[^)]*\1\s*\)/gi, 'none')
-    .replace(/@import[^;]*;?/gi, '');
+  let out = svg;
+  for (let prev = ''; prev !== out;) {
+    prev = out;
+    STRIP.forEach((re, i) => (out = out.replace(re, REPLACE[i]!)));
+  }
+  return out;
 }
 
 export async function renderSvg(

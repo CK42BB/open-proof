@@ -4,11 +4,11 @@ Every Claude Code session reads this first and updates it last. Newest entries a
 
 ## Current state
 
-| Stream | Milestone | State                                |
-| ------ | --------- | ------------------------------------ |
-| Proof  | M0        | done (CI green)                      |
-| Proof  | M1        | done locally; PR open, CI to confirm |
-| Proof  | M2        | not started                          |
+| Stream | Milestone | State                              |
+| ------ | --------- | ---------------------------------- |
+| Proof  | M0        | done (CI green)                    |
+| Proof  | M1        | done (CI green, merged 2026-12-03) |
+| Proof  | M2        | not started                        |
 
 ## Decisions needed from the owner
 
