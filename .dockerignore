@@ -9,3 +9,5 @@ data
 .env.*
 playwright-report
 test-results
+local.env
+**/local.env

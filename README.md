@@ -10,7 +10,7 @@
   <a href="https://github.com/CK42BB/open-proof/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/CK42BB/open-proof/actions/workflows/ci.yml/badge.svg"></a>
 </p>
 
-> **Status: early preview (milestone M0).** Accounts, sign-in (password, 2FA, SSO), invites, the admin console and deployment are in place. Uploading work, the viewer and comments arrive in M1. See the [build plan](docs/PLAN.md) and [status](docs/STATUS.md).
+> **Status: early preview (milestone M1).** Upload images, SVGs and PDFs, review them in a zoomable viewer, and comment with pins and shapes in real time; open comments follow each new version. Accounts, SSO and the admin console are in place. External reviewers, approvals and compare arrive in M2. See the [build plan](docs/PLAN.md) and [status](docs/STATUS.md).
 
 ---
 

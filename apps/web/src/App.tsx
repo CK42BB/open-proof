@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Routing: boot → setup wizard / sign-in / 2FA gate / the app shell.
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { setTwoFactorRequiredHandler, setUnauthorizedHandler } from './lib/api';
 import { t } from './lib/i18n';
@@ -10,13 +10,20 @@ import { applyPreferences } from './lib/theme';
 import { Shell } from './components/Shell';
 import { Alert, Spinner, Toasts } from './components/ui';
 import { AdminPage } from './admin/AdminPage';
-import { Home, NotFound } from './pages/Home';
+import { NotFound } from './pages/Home';
+import { ProjectsHome } from './projects/ProjectsHome';
+import { ProjectPage } from './projects/ProjectPage';
+import { useDirectory } from './lib/directory';
+import { UploadTray } from './components/UploadTray';
 import { Login } from './pages/Login';
 import { Register } from './pages/Register';
 import { Setup } from './pages/Setup';
 import { AuthLayout } from './pages/AuthLayout';
 import { SettingsPage } from './settings/SettingsPage';
 import { TwoFactorGate } from './settings/TwoFactorGate';
+
+// The viewer (canvas, pdf.js glue) loads only when a proof is opened.
+const ProofView = lazy(() => import('./viewer/ProofView').then((m) => ({ default: m.ProofView })));
 
 /** Only same-site paths are valid post-sign-in destinations (no open redirects). */
 export function safeReturnTo(v: string | null) {
@@ -29,8 +36,13 @@ function Routed() {
 
   useEffect(() => {
     applyPreferences(me?.preferences);
-    if (me) connectRealtime();
-    else disconnectRealtime();
+    if (me) {
+      connectRealtime();
+      void useDirectory
+        .getState()
+        .load()
+        .catch(() => {});
+    } else disconnectRealtime();
   }, [me]);
 
   if (loading && !info)
@@ -96,15 +108,31 @@ function Routed() {
       <Route path="/setup" element={<Navigate to="/" replace />} />
       <Route path="/invite/:code" element={<Navigate to="/" replace />} />
       <Route
+        path="/proofs/:id"
+        element={
+          <Suspense
+            fallback={
+              <main className="boot">
+                <Spinner label={t('Opening proof…')} />
+              </main>
+            }
+          >
+            <ProofView />
+          </Suspense>
+        }
+      />
+      <Route
         path="*"
         element={
           <Shell>
             <Routes>
-              <Route path="/" element={<Home />} />
+              <Route path="/" element={<ProjectsHome />} />
+              <Route path="/projects/:id" element={<ProjectPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/admin/*" element={<AdminPage />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
+            <UploadTray />
           </Shell>
         }
       />

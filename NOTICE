@@ -27,6 +27,30 @@ license allowlist.
 
 Icons are from Lucide (https://lucide.dev), ISC License.
 
+Bundled native libraries, WebAssembly and fonts
+-----------------------------------------------
+Rendering uses prebuilt native code shipped inside npm packages. Each keeps its
+own license:
+
+- libvips and its components (glib, fribidi, libexif, libheif, librsvg and
+  others), via @img/sharp-libvips-*: LGPL-3.0-or-later. Source:
+  https://github.com/lovell/sharp-libvips at the version pinned in
+  pnpm-lock.yaml. The library is a separate, dynamically linked package
+  (node_modules/@img/sharp-libvips-<platform>); you may replace it with a
+  modified build of the same version. No HEVC decoder is included.
+- Skia (BSD-3-Clause), FreeType (FreeType License) and ICU (Unicode License),
+  via @napi-rs/canvas.
+- resvg, via @resvg/resvg-js: MPL-2.0, unmodified.
+- pdf.js WebAssembly decoders in pdfjs-dist/wasm: OpenJPEG (BSD-2-Clause),
+  JBIG2 from PDFium (BSD-3-Clause), qcms (MIT), QuickJS (MIT).
+- Fonts served to the viewer from pdfjs-dist/standard_fonts: Foxit fonts
+  (BSD-3-Clause, see LICENSE_FOXIT) and Liberation Sans (GPL-2.0 with the font
+  exception, see LICENSE_LIBERATION). The ICC profile in pdfjs-dist/iccs is
+  CC0-1.0.
+
+The container image adds the DejaVu (Bitstream Vera license) and Liberation
+(SIL OFL-1.1) font packages from Debian for text in SVG files.
+
 Trademarks
 ----------
 "OpenProof" is the name of this project. Names of other products and

@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Proofs, versions, originals and renditions. Every file response is authorized per request,
+// served with nosniff and a sandbox CSP, and originals always download as attachments.
+import type { FastifyReply } from 'fastify';
+import type { FastifyInstance } from 'fastify';
+import {
+  canDownloadOriginal,
+  canEditProjectContent,
+  UpdateProofInput,
+  type Proof,
+  type Version,
+} from '@opensuite/proof-shared';
+import { z } from 'zod';
+import type { Ctx } from '../../context.js';
+import { conflict, forbidden, HttpError, notFound } from '../../lib/errors.js';
+import { route } from '../../lib/route.js';
+import { nowIso } from '../../lib/time.js';
+import { publishToProject } from '../../realtime/publish.js';
+import { audit } from '../admin/audit.js';
+import { folderIn, projectFor } from '../projects/service.js';
+import {
+  deleteProofFiles,
+  proofDto,
+  proofFor,
+  publishProof,
+  toProofs,
+  toVersions,
+  versionDto,
+  versionFor,
+} from './service.js';
+
+/** Rendition paths a worker can produce; anything else is refused before touching storage. */
+const RENDITION_PATH =
+  /^[0-9A-Z]{26}\/p\d{1,5}\/(preview\.webp|thumb\.webp|text\.json|image\.dzi|image_files\/\d{1,2}\/\d{1,5}_\d{1,5}\.webp)$/;
+
+const TYPES: Record<string, string> = {
+  webp: 'image/webp',
+  json: 'application/json',
+  dzi: 'application/xml',
+};
+
+/** Headers for user-derived content: never sniffed, never scripted, never framed. */
+function contentHeaders(reply: FastifyReply) {
+  reply
+    .header('X-Content-Type-Options', 'nosniff')
+    .header('Content-Security-Policy', "default-src 'none'; sandbox")
+    .header('Cross-Origin-Resource-Policy', 'same-origin');
+}
+
+const ListProofsQuery = z.object({
+  folderId: z.string().max(64).optional(),
+});
+
+export function proofRoutes(app: FastifyInstance, ctx: Ctx) {
+  route(app, ctx, {
+    method: 'GET',
+    url: '/projects/:id/proofs',
+    summary: 'Proofs in a project (all, or one folder with folderId; "root" for the top level)',
+    tags: ['proofs'],
+    query: ListProofsQuery,
+    handler: async ({ params, query, user }): Promise<{ items: Proof[] }> => {
+      const pc = await projectFor(ctx, user, params.id!);
+      let q = ctx.db
+        .selectFrom('proofs')
+        .selectAll()
+        .where('project_id', '=', pc.project.id)
+        .orderBy('updated_at', 'desc')
+        .orderBy('id', 'desc');
+      if (query.folderId === 'root') q = q.where('folder_id', 'is', null);
+      else if (query.folderId) q = q.where('folder_id', '=', query.folderId);
+      return { items: await toProofs(ctx, await q.limit(5000).execute()) };
+    },
+  });
+
+  route(app, ctx, {
+    method: 'GET',
+    url: '/proofs/:id',
+    summary: 'One proof with its current version',
+    tags: ['proofs'],
+    handler: async ({ params, user }): Promise<Proof> => {
+      const pc = await proofFor(ctx, user, params.id!);
+      return proofDto(ctx, pc.proof.id);
+    },
+  });
+
+  route(app, ctx, {
+    method: 'PATCH',
+    url: '/proofs/:id',
+    summary: 'Rename, describe, move to a folder or set a due date',
+    tags: ['proofs'],
+    body: UpdateProofInput,
+    handler: async ({ params, body, user }): Promise<Proof> => {
+      const pc = await proofFor(ctx, user, params.id!);
+      if (!canEditProjectContent(pc.actor, pc.access)) throw forbidden();
+      const patch: Record<string, string | null> = {};
+      if (body.name !== undefined) patch.name = body.name;
+      if (body.description !== undefined) patch.description = body.description;
+      if (body.dueAt !== undefined) patch.due_at = body.dueAt;
+      if (body.folderId !== undefined) {
+        if (body.folderId) await folderIn(ctx, pc.proof.project_id, body.folderId);
+        patch.folder_id = body.folderId;
+      }
+      if (Object.keys(patch).length) {
+        patch.updated_at = nowIso();
+        await ctx.db.updateTable('proofs').set(patch).where('id', '=', pc.proof.id).execute();
+        await publishProof(ctx, pc.proof.id, 'proof.updated');
+      }
+      return proofDto(ctx, pc.proof.id);
+    },
+  });
+
+  route(app, ctx, {
+    method: 'DELETE',
+    url: '/proofs/:id',
+    summary: 'Delete a proof with all its versions and comments',
+    tags: ['proofs'],
+    handler: async ({ params, user, ip }) => {
+      const pc = await proofFor(ctx, user, params.id!);
+      if (!canEditProjectContent(pc.actor, pc.access)) throw forbidden();
+      await ctx.db.deleteFrom('proofs').where('id', '=', pc.proof.id).execute();
+      await deleteProofFiles(ctx, pc.proof.id);
+      await audit(ctx, {
+        actorId: user.id,
+        action: 'proof.delete',
+        targetType: 'proof',
+        targetId: pc.proof.id,
+        metadata: { name: pc.proof.name, projectId: pc.proof.project_id },
+        ip,
+      });
+      await publishToProject(ctx, pc.proof.project_id, 'proof.deleted', {
+        proofId: pc.proof.id,
+        projectId: pc.proof.project_id,
+      });
+    },
+  });
+
+  route(app, ctx, {
+    method: 'GET',
+    url: '/proofs/:id/versions',
+    summary: 'The version stack, newest first',
+    tags: ['proofs'],
+    handler: async ({ params, user }): Promise<{ items: Version[] }> => {
+      const pc = await proofFor(ctx, user, params.id!);
+      const rows = await ctx.db
+        .selectFrom('proof_versions')
+        .selectAll()
+        .where('proof_id', '=', pc.proof.id)
+        .orderBy('number', 'desc')
+        .execute();
+      return { items: await toVersions(ctx, rows) };
+    },
+  });
+
+  route(app, ctx, {
+    method: 'GET',
+    url: '/versions/:id',
+    summary: 'One version, with page sizes and rendition URLs',
+    tags: ['proofs'],
+    handler: async ({ params, user }): Promise<Version> => {
+      const vc = await versionFor(ctx, user, params.id!);
+      return versionDto(ctx, vc.version.id);
+    },
+  });
+
+  route(app, ctx, {
+    method: 'POST',
+    url: '/versions/:id/render',
+    summary: 'Prepare a version again (after a failure, or to rebuild its previews)',
+    tags: ['proofs'],
+    rateLimit: { max: 30, timeWindow: '1 minute' },
+    handler: async ({ params, user }): Promise<Version> => {
+      const vc = await versionFor(ctx, user, params.id!);
+      if (!canEditProjectContent(vc.actor, vc.access)) throw forbidden();
+      if (['queued', 'processing'].includes(vc.version.render_status))
+        throw conflict('This version is already being prepared');
+      await ctx.db
+        .updateTable('proof_versions')
+        .set({ render_status: 'queued', render_error_code: null, render_error_detail: null })
+        .where('id', '=', vc.version.id)
+        .execute();
+      await ctx.renders.enqueue(vc.version.id);
+      ctx.renders.kick();
+      const v = await versionDto(ctx, vc.version.id);
+      await publishProof(ctx, vc.proof.id, 'proof.updated');
+      return v;
+    },
+  });
+
+  // Streaming routes don't use route() (no JSON body), so they're documented by hand.
+  ctx.routeDocs.push(
+    {
+      method: 'GET',
+      url: '/api/v1/versions/:id/source',
+      summary: 'Download the original file (attachment; supports Range requests)',
+      tags: ['proofs'],
+      auth: 'user',
+    },
+    {
+      method: 'GET',
+      url: '/api/v1/versions/:id/r/{path}',
+      summary:
+        'A rendition (preview, thumbnail, text layer, Deep Zoom descriptor or tile); URLs come from the version',
+      tags: ['proofs'],
+      auth: 'user',
+    },
+  );
+
+  // Originals: attachment downloads, with byte ranges so pdf.js can stream large PDFs.
+  app.get('/versions/:id/source', async (req, reply) => {
+    if (!req.auth) throw new HttpError(401, 'unauthorized', 'Authentication required');
+    const vc = await versionFor(ctx, req.auth.user, (req.params as { id: string }).id);
+    if (!canDownloadOriginal(vc.actor, vc.access)) throw notFound('Version');
+    const st = await ctx.storage.stat(vc.version.source_key);
+    if (!st) throw notFound('File');
+    const size = st.size;
+    contentHeaders(reply);
+    reply
+      .header('Content-Type', vc.version.mime)
+      .header('Accept-Ranges', 'bytes')
+      .header('Cache-Control', 'private, max-age=31536000, immutable')
+      .header(
+        'Content-Disposition',
+        `attachment; filename="${asciiName(vc.version.original_name)}"; filename*=UTF-8''${encodeURIComponent(vc.version.original_name)}`,
+      );
+    const range = parseRange(req.headers.range, size);
+    if (range === 'invalid')
+      return reply.code(416).header('Content-Range', `bytes */${size}`).send();
+    if (range) {
+      reply
+        .code(206)
+        .header('Content-Range', `bytes ${range.start}-${range.end}/${size}`)
+        .header('Content-Length', String(range.end - range.start + 1));
+      return reply.send(await ctx.storage.get(vc.version.source_key, range));
+    }
+    reply.header('Content-Length', String(size));
+    return reply.send(await ctx.storage.get(vc.version.source_key));
+  });
+
+  // Renditions: content-addressed by render job id, so they're cached as immutable.
+  app.get('/versions/:id/r/*', async (req, reply) => {
+    if (!req.auth) throw new HttpError(401, 'unauthorized', 'Authentication required');
+    const { id, '*': rel } = req.params as { id: string; '*': string };
+    if (!RENDITION_PATH.test(rel)) throw notFound('File');
+    const vc = await versionFor(ctx, req.auth.user, id);
+    if (!rel.startsWith(`${vc.version.render_rev}/`)) throw notFound('File');
+    const key = `proofs/${vc.version.proof_id}/v${vc.version.number}/r/${rel}`;
+    const st = await ctx.storage.stat(key);
+    if (!st) throw notFound('File');
+    contentHeaders(reply);
+    reply
+      .header('Content-Type', TYPES[rel.split('.').pop()!] ?? 'application/octet-stream')
+      .header('Content-Length', String(st.size))
+      .header('Cache-Control', 'private, max-age=31536000, immutable');
+    return reply.send(await ctx.storage.get(key));
+  });
+}
+
+export function parseRange(header: string | undefined, size: number) {
+  if (!header) return null;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!m || (!m[1] && !m[2])) return 'invalid' as const;
+  let start: number;
+  let end: number;
+  if (!m[1]) {
+    const suffix = Number(m[2]);
+    start = Math.max(0, size - suffix);
+    end = size - 1;
+  } else {
+    start = Number(m[1]);
+    end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  }
+  if (start > end || start >= size) return 'invalid' as const;
+  return { start, end };
+}
+
+const asciiName = (s: string) => s.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');

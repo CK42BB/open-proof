@@ -15,9 +15,11 @@
     "@opensuite/brand": "workspace:*",
     "@opensuite/proof-shared": "workspace:*",
     "lucide-react": "^1.79.0",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.6",
+    "tus-js-client": "^4.3.1",
     "zustand": "^5.1.0"
   },
   "devDependencies": {

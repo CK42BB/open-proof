@@ -89,6 +89,169 @@ export interface KvTable {
   expires_at: string | null;
 }
 
+// ----- Proof core: migration 0002_proof_core -----
+
+export interface ProjectsTable {
+  id: string;
+  name: string;
+  description: string;
+  status: string;
+  due_at: string | null;
+  created_by: string;
+  created_at: string;
+  archived_at: string | null;
+}
+
+export interface ProjectMembersTable {
+  project_id: string;
+  user_id: string;
+  role: string;
+  created_at: string;
+}
+
+export interface FoldersTable {
+  id: string;
+  project_id: string;
+  parent_id: string | null;
+  name: string;
+  position: number;
+  created_at: string;
+}
+
+export interface ProofsTable {
+  id: string;
+  project_id: string;
+  folder_id: string | null;
+  name: string;
+  description: string;
+  kind: string;
+  status: string;
+  owner_id: string;
+  current_version_id: string | null;
+  due_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProofVersionsTable {
+  id: string;
+  proof_id: string;
+  number: number;
+  source_key: string;
+  sha256: string;
+  size: number;
+  mime: string;
+  /** Sniffed format (see modules/render/sniff.ts), e.g. 'png' or 'pdf'. */
+  format: string;
+  original_name: string;
+  note: string;
+  uploaded_by: string;
+  render_status: string;
+  render_error_code: string | null;
+  render_error_detail: string | null;
+  render_warnings: string;
+  render_rev: string | null;
+  page_count: number;
+  width: number | null;
+  height: number | null;
+  color_mode: string | null;
+  icc_profile_name: string | null;
+  dpi: number | null;
+  bit_depth: number | null;
+  page_sizes_json: string;
+  created_at: string;
+}
+
+export interface RenditionsTable {
+  id: string;
+  version_id: string;
+  kind: string;
+  page: number;
+  variant: string;
+  storage_key: string;
+  width: number | null;
+  height: number | null;
+  bytes: number;
+  mime: string;
+  produced_by: string;
+  meta_json: string;
+  created_at: string;
+}
+
+export interface RenderJobsTable {
+  id: string;
+  version_id: string;
+  kind: string;
+  status: string;
+  attempts: number;
+  run_after: string;
+  locked_until: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  error: string | null;
+  worker_id: string | null;
+  created_at: string;
+}
+
+export interface UploadsTable {
+  id: string;
+  user_id: string;
+  project_id: string;
+  folder_id: string | null;
+  proof_id: string | null;
+  filename: string;
+  note: string;
+  length: number;
+  offset: number;
+  status: string;
+  result_json: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ThreadsTable {
+  id: string;
+  root_id: string;
+  proof_id: string;
+  version_id: string;
+  number: number;
+  page: number;
+  frame_start: number | null;
+  frame_end: number | null;
+  time_start_ms: number | null;
+  time_end_ms: number | null;
+  shape_json: string | null;
+  anchor_x: number | null;
+  anchor_y: number | null;
+  color: number;
+  visibility: string;
+  status: string;
+  resolved_by: string | null;
+  resolved_at: string | null;
+  carried_from_id: string | null;
+  ghost: Bool;
+  position_changed: Bool;
+  author_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CommentsTable {
+  id: string;
+  thread_id: string;
+  author_id: string;
+  body: string;
+  edited_at: string | null;
+  deleted_at: string | null;
+  created_at: string;
+}
+
+export interface CommentRevisionsTable {
+  comment_id: string;
+  body: string;
+  edited_at: string;
+}
+
 export interface Database {
   users: UsersTable;
   sessions: SessionsTable;
@@ -98,4 +261,15 @@ export interface Database {
   audit_log: AuditLogTable;
   org_settings: OrgSettingsTable;
   kv: KvTable;
+  projects: ProjectsTable;
+  project_members: ProjectMembersTable;
+  folders: FoldersTable;
+  proofs: ProofsTable;
+  proof_versions: ProofVersionsTable;
+  renditions: RenditionsTable;
+  render_jobs: RenderJobsTable;
+  uploads: UploadsTable;
+  threads: ThreadsTable;
+  comments: CommentsTable;
+  comment_revisions: CommentRevisionsTable;
 }

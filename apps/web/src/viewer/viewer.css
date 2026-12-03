@@ -1,0 +1,856 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+   The review screen. The canvas surround uses viewer tokens only (never brand color), so the
+   artwork is judged against neutral gray (brand/CLAUDE.brand.md §3.1). Tokens only. */
+
+.viewer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--bg);
+}
+.viewer-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 52px;
+  padding: var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.viewer-title {
+  margin: 0;
+  max-width: 28ch;
+  font-size: var(--size-h3);
+}
+.version-select,
+.bg-select {
+  max-width: 220px;
+}
+.viewer-bar .btn {
+  white-space: nowrap;
+}
+.page-input {
+  width: 4.5em;
+}
+.zoom-pct {
+  min-width: 4.5em;
+  justify-content: center;
+}
+.viewer-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.viewer-main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.viewer-panel {
+  position: relative;
+  width: var(--panel-w);
+  flex: none;
+  overflow: auto;
+  border-left: 1px solid var(--border);
+  background: var(--bg);
+}
+.panel-close {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  z-index: 1;
+}
+.viewer.focus .viewer-bar,
+.viewer.focus .viewer-panel,
+.viewer.focus .toolbar,
+.viewer.focus .page-strip {
+  display: none;
+}
+
+/* ----- Tools ----- */
+
+.toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-right: 1px solid var(--border);
+  background: var(--bg);
+}
+.tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  color: var(--text-soft);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.tool:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+.tool.active {
+  color: var(--text);
+  background: var(--bg-active);
+  border-color: var(--border-strong);
+}
+.tool-color {
+  width: 20px;
+  height: 20px;
+  margin: var(--space-2) auto 0;
+  border: 2px solid var(--viewer-white);
+  border-radius: var(--radius-pill);
+  outline: 1px solid var(--border-strong);
+  background: var(--ann);
+}
+
+/* Annotation colors (the 8 annotation tokens). */
+.c-1 {
+  --ann: var(--annotation-1);
+}
+.c-2 {
+  --ann: var(--annotation-2);
+}
+.c-3 {
+  --ann: var(--annotation-3);
+}
+.c-4 {
+  --ann: var(--annotation-4);
+}
+.c-5 {
+  --ann: var(--annotation-5);
+}
+.c-6 {
+  --ann: var(--annotation-6);
+}
+.c-7 {
+  --ann: var(--annotation-7);
+}
+.c-8 {
+  --ann: var(--annotation-8);
+}
+
+/* ----- Page strip ----- */
+
+.page-strip {
+  width: 132px;
+  flex: none;
+  overflow: auto;
+  border-right: 1px solid var(--border);
+  background: var(--bg-soft);
+}
+.page-strip ol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2);
+  list-style: none;
+}
+.page-strip button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  padding: var(--space-1);
+  color: var(--text-soft);
+  background: none;
+  border: 2px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.page-strip button.active {
+  color: var(--text);
+  border-color: var(--brand);
+}
+.page-strip img {
+  max-width: 100%;
+  max-height: 140px;
+  box-shadow: var(--shadow-md);
+}
+.count-badge {
+  display: block;
+  font-size: var(--size-tiny);
+  color: var(--text);
+}
+
+/* ----- Stage ----- */
+
+.stage,
+.stage-placeholder {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+.stage:focus-visible {
+  outline-offset: -3px;
+}
+.bg-neutral-gray {
+  background: var(--viewer-neutral-gray);
+}
+.bg-dark-gray {
+  background: var(--viewer-dark-gray);
+}
+.bg-black {
+  background: var(--viewer-black);
+}
+.bg-white {
+  background: var(--viewer-white);
+}
+.bg-checker {
+  background-color: var(--viewer-checker-b);
+  background-image:
+    linear-gradient(45deg, var(--viewer-checker-a) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--viewer-checker-a) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--viewer-checker-a) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--viewer-checker-a) 75%);
+  background-size: 16px 16px;
+  background-position:
+    0 0,
+    0 8px,
+    8px -8px,
+    -8px 0;
+}
+.stage-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+}
+.stage-placeholder .card {
+  max-width: 460px;
+}
+.stage.drawing {
+  cursor: crosshair;
+}
+.stage.tool-hand {
+  cursor: grab;
+}
+.stage.tool-hand:active {
+  cursor: grabbing;
+}
+.stage-canvas,
+.stage-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.stage-svg {
+  overflow: visible;
+  pointer-events: none;
+}
+.stage-pins {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.stage-note {
+  padding: var(--space-1) var(--space-3);
+  color: var(--text-soft);
+  background: var(--bg-soft);
+  border-top: 1px solid var(--border);
+}
+
+/* Shapes: a dark underlay, then the color; strokes keep their screen width at any zoom. */
+.shape * {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.shape-under * {
+  stroke: var(--viewer-black);
+  stroke-opacity: 0.55;
+  stroke-width: calc(var(--sw) + 2px);
+}
+.shape-line * {
+  stroke: var(--ann);
+  stroke-width: var(--sw);
+}
+.shape.selected .shape-line * {
+  stroke-width: calc(var(--sw) + 1.5px);
+}
+.shape.ghost,
+.shape.resolved {
+  opacity: 0.6;
+}
+.shape.resolved .shape-line * {
+  stroke-dasharray: 1 5;
+}
+.shape.ghost .shape-line *,
+.shape.internal .shape-line * {
+  stroke-dasharray: 6 4;
+}
+.shape.draft .shape-line * {
+  stroke-dasharray: 4 3;
+}
+.shape-highlight rect {
+  fill: var(--ann);
+  fill-opacity: 0.32;
+  stroke: var(--viewer-black);
+  stroke-opacity: 0.4;
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Pins sit at their normalized position: pan + n × page size × zoom (custom properties set on
+   the stage), so moving the view never re-renders them. */
+.pin,
+.crosshair {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(
+    calc((var(--px) + var(--nx) * var(--pw) * var(--z)) * 1px),
+    calc((var(--py) + var(--ny) * var(--ph) * var(--z)) * 1px)
+  );
+}
+.pin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  margin: -28px 0 0 -4px;
+  padding: 0 var(--space-1);
+  font-size: var(--size-small);
+  font-weight: 700;
+  gap: 2px;
+  color: var(--viewer-black);
+  background: var(--ann);
+  border: 2px solid var(--viewer-white);
+  border-radius: var(--radius-pill) var(--radius-pill) var(--radius-pill) 0;
+  /* A dark outer ring keeps the white border visible on white and checkered backgrounds. */
+  box-shadow:
+    0 0 0 1px var(--viewer-black),
+    var(--shadow-md);
+  cursor: pointer;
+  pointer-events: auto;
+}
+/* Selection: a white and black double ring plus a size step; never brand color on the art. */
+.pin.selected {
+  z-index: 2;
+  min-width: 32px;
+  height: 32px;
+  margin-top: -32px;
+  box-shadow:
+    0 0 0 2px var(--viewer-black),
+    0 0 0 4px var(--viewer-white),
+    0 0 0 5px var(--viewer-black);
+}
+.pin:focus-visible {
+  outline: 3px solid var(--viewer-white);
+  outline-offset: 3px;
+  box-shadow:
+    0 0 0 1px var(--viewer-black),
+    0 0 0 6px var(--viewer-black);
+}
+/* Carried, not yet confirmed: dashed border. Text stays at full contrast. */
+.pin.ghost {
+  border-style: dashed;
+}
+/* Resolved: muted fill (the check glyph says it in shape too). */
+.pin.resolved {
+  background: color-mix(in srgb, var(--ann) 45%, var(--viewer-white));
+}
+/* Internal: the lock glyph, plus a dark border. */
+.pin.internal {
+  border-color: var(--viewer-black);
+}
+.pin-draft {
+  pointer-events: none;
+}
+.crosshair {
+  width: 0;
+  height: 0;
+}
+.crosshair::before,
+.crosshair::after {
+  content: '';
+  position: absolute;
+  background: var(--viewer-white);
+  box-shadow: 0 0 0 1px var(--viewer-black);
+}
+.crosshair::before {
+  left: -14px;
+  top: -1px;
+  width: 28px;
+  height: 2px;
+}
+.crosshair::after {
+  left: -1px;
+  top: -14px;
+  width: 2px;
+  height: 28px;
+}
+.pin-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 var(--space-1);
+  font-size: var(--size-tiny);
+  font-weight: 700;
+  color: var(--viewer-black);
+  background: var(--ann);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+}
+
+.minimap {
+  position: absolute;
+  right: var(--space-3);
+  bottom: var(--space-3);
+  width: 160px;
+  max-height: 160px;
+  background: var(--viewer-dark-gray);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+}
+.minimap img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.minimap-view {
+  position: absolute;
+  border: 2px solid var(--viewer-white);
+  box-shadow: 0 0 0 1px var(--viewer-black);
+}
+
+/* ----- Composer ----- */
+
+.composer-anchor {
+  position: absolute;
+  z-index: 5;
+  width: 320px;
+}
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  user-select: text;
+}
+.composer.internal {
+  border-style: dashed;
+}
+.composer textarea,
+.general-composer textarea,
+.thread textarea {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+  padding: var(--space-2);
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--text-faint);
+  border-radius: var(--radius-sm);
+}
+.swatches {
+  display: flex;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.swatch {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  background: var(--ann);
+  border: 2px solid var(--viewer-white);
+  border-radius: var(--radius-pill);
+  outline: 1px solid var(--border-strong);
+  cursor: pointer;
+}
+.swatch input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  cursor: pointer;
+}
+.swatch:has(input:checked) {
+  outline: 3px solid var(--text);
+}
+.swatch:has(input:focus-visible) {
+  outline: 3px solid var(--brand);
+}
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 2px;
+  background: var(--bg-sunken);
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+.segmented label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  font-size: var(--size-small);
+  color: var(--text-soft);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.segmented label.on {
+  color: var(--text);
+  background: var(--bg);
+  box-shadow: var(--shadow-md);
+}
+.segmented input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.segmented label:has(input:focus-visible) {
+  outline: 2px solid var(--brand);
+}
+
+/* ----- Comments panel ----- */
+
+.thread-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.thread-panel .tabs {
+  padding: var(--space-2) var(--space-6) 0 var(--space-3);
+}
+.thread-panel .tab {
+  font: inherit;
+  color: var(--text-soft);
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  cursor: pointer;
+}
+.thread-panel .tab.active {
+  color: var(--text);
+  border-bottom-color: var(--brand);
+}
+.thread-tabpanel {
+  flex: 1;
+}
+.panel-filters {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.thread-list {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.thread {
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--border);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
+}
+.thread.active {
+  background: var(--bg-soft);
+  box-shadow: inset 3px 0 0 var(--brand);
+}
+.thread.internal {
+  box-shadow: inset 3px 0 0 var(--text-faint);
+}
+.thread.internal.active {
+  box-shadow: inset 3px 0 0 var(--brand);
+}
+.thread-head {
+  display: flex;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 0;
+  text-align: left;
+  color: var(--text);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+}
+.thread-chips {
+  margin: var(--space-1) 0 0 32px;
+}
+.tag-internal {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--text);
+  border: 1px dashed var(--text-faint);
+}
+.thread-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2);
+  color: var(--text);
+  background: var(--highlight);
+  border-radius: var(--radius-sm);
+}
+.thread-warning svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--warning);
+}
+.thread-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0 32px;
+}
+.comments {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.comment-body {
+  margin: var(--space-1) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.deleted {
+  font-style: italic;
+}
+.panel-empty {
+  padding: var(--space-5) var(--space-4);
+  text-align: center;
+}
+.general-composer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+}
+
+/* ----- Info, carry-forward, shortcuts ----- */
+
+.info-panel {
+  padding: var(--space-4);
+}
+.info-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+}
+.info-list dt {
+  font-size: var(--size-tiny);
+  color: var(--text-soft);
+}
+.info-list dd {
+  margin: 0;
+}
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--size-small);
+}
+.break {
+  overflow-wrap: anywhere;
+}
+.carry-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.carry-list li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+kbd {
+  display: inline-block;
+  min-width: 1.8em;
+  padding: 0 var(--space-1);
+  font-family: var(--font-mono);
+  font-size: var(--size-small);
+  text-align: center;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+.shortcuts td:first-child {
+  white-space: nowrap;
+}
+
+/* pdf.js text layer (for highlight comments): invisible text over the page, selectable. */
+.textLayer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: clip;
+  line-height: 1;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  user-select: text;
+  z-index: 1;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.textLayer :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+.textLayer > :not(.markedContent),
+.textLayer .markedContent span:not(.markedContent) {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.textLayer .markedContent {
+  display: contents;
+}
+.textLayer ::selection {
+  color: transparent;
+  background: color-mix(in srgb, var(--brand) 35%, transparent);
+}
+.textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  user-select: none;
+}
+
+/* ----- Small screens: panel as a sheet, tools along the bottom ----- */
+
+@media (max-width: 1100px) {
+  .viewer-bar .hide-narrow {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .hide-narrow,
+  .bg-select,
+  .shortcuts-btn,
+  .zoom-step {
+    display: none;
+  }
+  .viewer-bar {
+    flex-wrap: wrap;
+  }
+  .viewer-title {
+    max-width: 50vw;
+  }
+  .version-select {
+    max-width: 44vw;
+  }
+  .viewer-body {
+    flex-direction: column;
+  }
+  .viewer-main {
+    order: 1;
+  }
+  .toolbar {
+    order: 2;
+  }
+  .viewer-panel {
+    order: 3;
+  }
+  .toolbar {
+    flex-direction: row;
+    justify-content: center;
+    border-right: 0;
+    border-top: 1px solid var(--border);
+  }
+  .tool {
+    width: 44px;
+    height: 44px;
+  }
+  .tool-color {
+    margin: auto 0 auto var(--space-2);
+  }
+  .page-strip {
+    display: none;
+  }
+  /* The sheet sits below the artwork and tools, never on top of them. */
+  .viewer-panel {
+    width: auto;
+    height: 48%;
+    flex: none;
+    border-left: 0;
+    border-top: 1px solid var(--border-strong);
+  }
+  .composer-anchor {
+    position: fixed;
+    z-index: 40;
+    left: var(--space-2) !important;
+    right: var(--space-2);
+    top: auto !important;
+    bottom: var(--space-2);
+    width: auto;
+  }
+}
+
+/* Touch: every target at least 44 px (brand principle 4). */
+@media (pointer: coarse) {
+  .pin::before {
+    content: '';
+    position: absolute;
+    inset: -8px;
+  }
+  .pin {
+    position: absolute;
+    min-width: 32px;
+    height: 32px;
+    margin-top: -32px;
+  }
+  .swatch::after {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
+  .thread-panel .tab,
+  .thread-actions .btn-sm,
+  .thread .link-btn,
+  .segmented label,
+  .page-strip button {
+    min-height: 44px;
+  }
+}

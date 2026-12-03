@@ -6,6 +6,8 @@ import type { DB, Dialect, DbHandle } from './db/index.js';
 import type { Hub } from './realtime/hub.js';
 import type { SettingsStore } from './modules/admin/settings.js';
 import type { RouteDoc } from './lib/route.js';
+import type { Storage } from './modules/files/storage.js';
+import type { RenderQueue } from './modules/render/queue.js';
 
 export interface Ctx {
   config: Config;
@@ -16,4 +18,6 @@ export interface Ctx {
   settings: SettingsStore;
   log: FastifyBaseLogger;
   routeDocs: RouteDoc[];
+  storage: Storage;
+  renders: RenderQueue;
 }

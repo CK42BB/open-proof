@@ -86,7 +86,7 @@ export class Client {
       method: method as 'GET',
       remoteAddress: this.ip,
       url: url.startsWith('/api/') ? url : `/api/v1${url}`,
-      payload: body === undefined ? undefined : (body as object),
+      payload: body === undefined ? undefined : Buffer.isBuffer(body) ? body : (body as object),
       headers: {
         ...(this.cookie ? { cookie: this.cookie } : {}),
         ...(method !== 'GET' ? { [product.csrfHeader.toLowerCase()]: '1' } : {}),
@@ -140,4 +140,76 @@ export async function invite(owner: Client, srv: TestServer, name: string, role 
   });
   if (r.status !== 200) throw new Error(`register failed: ${JSON.stringify(r.body)}`);
   return { client: c, me: r.body.me };
+}
+
+/** Upload bytes through the tus endpoint, in `chunks` PATCH requests (resuming between them). */
+export async function tusUpload(
+  c: Client,
+  meta: {
+    filename: string;
+    projectId?: string;
+    proofId?: string;
+    folderId?: string;
+    note?: string;
+  },
+  bytes: Buffer,
+  chunks = 1,
+) {
+  const enc = Object.entries(meta)
+    .filter(([, v]) => v !== undefined)
+    .map(([k, v]) => `${k} ${Buffer.from(String(v)).toString('base64')}`)
+    .join(',');
+  const created = await c.req('POST', '/uploads', undefined, {
+    'tus-resumable': '1.0.0',
+    'upload-length': String(bytes.length),
+    'upload-metadata': enc,
+  });
+  if (created.status !== 201)
+    return { created, status: null as null | Record<string, any>, last: created };
+  const url = created.raw.headers.location as string;
+  const size = Math.ceil(bytes.length / chunks);
+  let last = created;
+  for (let i = 0; i < chunks; i++) {
+    const head = await c.req('HEAD', url, undefined, { 'tus-resumable': '1.0.0' });
+    const offset = Number(head.raw.headers['upload-offset']);
+    last = await c.req(
+      'PATCH',
+      url,
+      bytes.subarray(offset, Math.min(bytes.length, offset + size)),
+      {
+        'tus-resumable': '1.0.0',
+        'upload-offset': String(offset),
+        'content-type': 'application/offset+octet-stream',
+      },
+    );
+    if (last.status !== 204) break;
+  }
+  const status = (await c.get(url)).body;
+  return { created, status, last };
+}
+
+/** Wait until every queued render has finished. */
+export const renders = (srv: TestServer, ms = 120_000) =>
+  srv.ctx.renders.idle(ms, { includeDelayed: true });
+
+/** A WebSocket client that records every event it receives. */
+export async function socket(srv: TestServer, c: Client) {
+  const ws = await srv.app.injectWS('/api/v1/ws', { headers: { cookie: c.cookie } });
+  const events: Array<{ type: string; data: any }> = [];
+  ws.on('message', (raw: Buffer) => events.push(JSON.parse(raw.toString())));
+  return {
+    events,
+    of: (type: string) => events.filter((e) => e.type === type).map((e) => e.data),
+    close: () => ws.terminate(),
+    /** Resolves once an event of this type matching `pred` has arrived. */
+    async waitFor(type: string, pred: (d: any) => boolean = () => true, ms = 10_000) {
+      const end = Date.now() + ms;
+      for (;;) {
+        const hit = events.find((e) => e.type === type && pred(e.data));
+        if (hit) return hit.data;
+        if (Date.now() > end) throw new Error(`no ${type} event within ${ms} ms`);
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    },
+  };
 }

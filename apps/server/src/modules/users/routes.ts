@@ -1,11 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { FastifyInstance } from 'fastify';
-import { UpdateProfileInput, type Me } from '@opensuite/proof-shared';
+import { UpdateProfileInput, type Me, type User } from '@opensuite/proof-shared';
 import type { Ctx } from '../../context.js';
 import { route } from '../../lib/route.js';
-import { preferencesOf, publishUser, toMe } from './service.js';
+import { preferencesOf, publishUser, toMe, toUser } from './service.js';
 
 export function userRoutes(app: FastifyInstance, ctx: Ctx) {
+  route(app, ctx, {
+    method: 'GET',
+    url: '/users',
+    summary: 'The people directory: everyone in the organization (names, roles, avatars)',
+    tags: ['users'],
+    handler: async (): Promise<{ items: User[] }> => {
+      const rows = await ctx.db.selectFrom('users').selectAll().orderBy('display_name').execute();
+      return { items: rows.map(toUser) };
+    },
+  });
+
   route(app, ctx, {
     method: 'GET',
     url: '/me',

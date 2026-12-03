@@ -2,8 +2,8 @@
 // The suite shell: left nav (suite mark + product glyph), main content. Same layout in every
 // suite product (brand/CLAUDE.brand.md §4). On narrow screens the nav becomes a top bar.
 import { useState, type ReactNode } from 'react';
-import { NavLink } from 'react-router-dom';
-import { Home, LogOut, Menu, Settings, Shield } from 'lucide-react';
+import { NavLink, useLocation } from 'react-router-dom';
+import { FolderOpen, LogOut, Menu, Settings, Shield } from 'lucide-react';
 import { product } from '@opensuite/brand';
 import { isAdmin } from '@opensuite/proof-shared';
 import { t } from '../lib/i18n';
@@ -15,6 +15,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const org = useStore((s) => s.info?.orgName);
   const signOut = useStore((s) => s.signOut);
   const [open, setOpen] = useState(false);
+  const location = useLocation();
   const link = ({ isActive }: { isActive: boolean }) => (isActive ? 'nav-link active' : 'nav-link');
 
   return (
@@ -42,8 +43,16 @@ export function Shell({ children }: { children: ReactNode }) {
           </button>
         </div>
         <div id="nav-links" className="nav-links" onClick={() => setOpen(false)}>
-          <NavLink to="/" end className={link}>
-            <Home size={16} strokeWidth={1.75} aria-hidden="true" /> {t('Home')}
+          <NavLink
+            to="/"
+            className={({ isActive }) =>
+              isActive || location.pathname.startsWith('/projects/')
+                ? 'nav-link active'
+                : 'nav-link'
+            }
+            end
+          >
+            <FolderOpen size={16} strokeWidth={1.75} aria-hidden="true" /> {t('Projects')}
           </NavLink>
           <NavLink to="/settings" className={link}>
             <Settings size={16} strokeWidth={1.75} aria-hidden="true" /> {t('Your account')}

@@ -27,3 +27,19 @@ export function relativeTime(iso: string, now = Date.now()) {
     });
   return d.toLocaleDateString(undefined, { dateStyle: 'medium' });
 }
+
+export function formatBytes(n: number) {
+  if (n < 1024) return t('{n} B', { n });
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let v = n / 1024;
+  let u = 0;
+  while (v >= 1024 && u < units.length - 1) {
+    v /= 1024;
+    u++;
+  }
+  return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${units[u]}`;
+}
+
+/** PDF points to millimetres and inches, for the info panel. */
+export const ptToMm = (pt: number) => Math.round((pt / 72) * 25.4);
+export const ptToIn = (pt: number) => Math.round((pt / 72) * 100) / 100;

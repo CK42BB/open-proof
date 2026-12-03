@@ -62,6 +62,7 @@ export default defineConfig({
     proxy: {
       '/api/v1/ws': { target: api.replace(/^http/, 'ws'), ws: true },
       '/api': { target: api, changeOrigin: false },
+      '/pdfjs': { target: api, changeOrigin: false },
     },
   },
   build: {

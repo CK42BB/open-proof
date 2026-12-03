@@ -22,6 +22,14 @@ import { resolveAuth } from './modules/auth/sessions.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { userRoutes } from './modules/users/routes.js';
 import { startScheduler } from './jobs/scheduler.js';
+import { createStorage } from './modules/files/storage.js';
+import { projectRoutes } from './modules/projects/routes.js';
+import { proofRoutes } from './modules/proofs/routes.js';
+import { RenderQueue } from './modules/render/queue.js';
+import { reviewRoutes } from './modules/review/routes.js';
+import { autoCarryForward } from './modules/review/service.js';
+import { uploadRoutes } from './modules/uploads/routes.js';
+import { createRequire } from 'node:module';
 
 export interface BuiltApp {
   app: FastifyInstance;
@@ -36,7 +44,8 @@ export interface BuiltApp {
  */
 const CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  // pdf.js compiles its image decoders from WebAssembly; no JavaScript eval is allowed.
+  "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "media-src 'self' blob:",
@@ -53,7 +62,7 @@ const CSRF_HEADER = product.csrfHeader.toLowerCase();
 
 export async function buildApp(
   config: Config,
-  opts: { scheduler?: boolean; logger?: boolean } = {},
+  opts: { scheduler?: boolean; logger?: boolean; renders?: boolean } = {},
 ): Promise<BuiltApp> {
   const app = Fastify({
     logger:
@@ -76,7 +85,7 @@ export async function buildApp(
   const settings = new SettingsStore(handle.db, config.maxUploadMb);
   await settings.load();
 
-  const ctx: Ctx = {
+  const ctx = {
     config,
     handle,
     db: handle.db,
@@ -85,7 +94,10 @@ export async function buildApp(
     settings,
     log: app.log,
     routeDocs: [],
-  };
+    storage: createStorage(config),
+  } as unknown as Ctx;
+  ctx.renders = new RenderQueue(ctx);
+  ctx.renders.onReady((versionId) => autoCarryForward(ctx, versionId));
 
   if (config.secretGenerated && config.production) {
     app.log.warn(
@@ -167,6 +179,10 @@ export async function buildApp(
       userRoutes(api, ctx);
       adminRoutes(api, ctx);
       gatewayRoutes(api, ctx);
+      projectRoutes(api, ctx);
+      proofRoutes(api, ctx);
+      uploadRoutes(api, ctx);
+      reviewRoutes(api, ctx);
       const spec = buildOpenApi(ctx.routeDocs, config.publicUrl);
       api.get('/openapi.json', async () => spec);
       api.all('/*', async (_req, reply) =>
@@ -175,6 +191,18 @@ export async function buildApp(
     },
     { prefix: '/api/v1' },
   );
+
+  // pdf.js support files (fonts, character maps, decoders) from the same pdf.js release the
+  // server renders with, so the viewer and the server-side thumbnails always match.
+  const pdfjsRoot = path.dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'));
+  await app.register(fastifyStatic, {
+    root: pdfjsRoot,
+    prefix: '/pdfjs/',
+    decorateReply: false,
+    index: false,
+    allowedPath: (p) => /^\/(cmaps|standard_fonts|wasm|iccs)\/[\w.-]+$/.test(p),
+    setHeaders: (reply) => void reply.header('Cache-Control', 'public, max-age=86400'),
+  });
 
   // Serve the built web client (single-page app) if present.
   if (config.webDir && existsSync(path.join(config.webDir, 'index.html'))) {
@@ -207,12 +235,14 @@ export async function buildApp(
   }
 
   const stopScheduler = opts.scheduler === false ? () => {} : startScheduler(ctx);
+  if (opts.renders !== false) await ctx.renders.start();
 
   return {
     app,
     ctx,
     async stop() {
       stopScheduler();
+      await ctx.renders.stop();
       ctx.hub.closeAll();
       await app.close();
       await handle.close();

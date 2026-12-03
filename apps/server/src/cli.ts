@@ -17,6 +17,8 @@ import { migrate, MIGRATIONS, openDatabase } from './db/index.js';
 import { hashPassword, randomToken } from './lib/crypto.js';
 import { nowIso } from './lib/time.js';
 import { ulid } from './lib/ids.js';
+import { makePdf } from './lib/pdf-writer.js';
+import { runIsolated } from './modules/render/runner.js';
 
 const HELP = `${product.name} ${VERSION} — administration CLI
 
@@ -28,7 +30,8 @@ Commands:
                                    Create an owner account (password generated if omitted)
   reset-password --email E [--password P]
                                    Set a new password and sign out every session
-  doctor                           Check configuration, storage, database and optional services
+  doctor                           Check configuration, storage, database, renderers and optional services
+  render --rebuild [--version ID]  Prepare previews again for every version (or one); renditions are a cache
   --version                        Print the version
 `;
 
@@ -113,6 +116,47 @@ async function doctor(): Promise<Check[]> {
   } catch (err) {
     checks.push({ name: 'Database', ok: false, detail: (err as Error).message });
   }
+  // Render a small SVG and a PDF in an isolated worker, as uploads are.
+  for (const [renderer, file, bytes] of [
+    [
+      'svg',
+      'probe.svg',
+      Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48"><rect width="64" height="48"/></svg>',
+      ),
+    ],
+    ['pdf', 'probe.pdf', makePdf(1)],
+  ] as const) {
+    const dir = mkdtempSync(path.join(config.dataDir, '.doctor-'));
+    const started = Date.now();
+    try {
+      writeFileSync(path.join(dir, file), bytes);
+      await runIsolated(
+        {
+          renderer,
+          format: renderer,
+          src: path.join(dir, file),
+          outDir: dir,
+          limits: { maxInputMp: config.render.maxInputMp, maxPdfPages: config.render.maxPdfPages },
+        },
+        { timeoutS: Math.min(config.render.timeoutS, 60), memoryMb: config.render.memoryMb },
+        () => {},
+      );
+      checks.push({
+        name: `Renderer (${renderer.toUpperCase()})`,
+        ok: true,
+        detail: `prepared a test file in ${Date.now() - started} ms in an isolated worker`,
+      });
+    } catch (err) {
+      checks.push({
+        name: `Renderer (${renderer.toUpperCase()})`,
+        ok: false,
+        detail: `${(err as { code?: string }).code ?? (err as Error).message}`,
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
   checks.push({
     name: 'Content origin',
     ok: config.contentUrl ? true : 'warn',
@@ -150,6 +194,8 @@ async function main() {
       email: { type: 'string' },
       name: { type: 'string' },
       password: { type: 'string' },
+      rebuild: { type: 'boolean' },
+      version: { type: 'string' },
     },
     allowPositionals: true,
   });
@@ -240,6 +286,50 @@ async function main() {
       return;
     }
 
+    case 'render': {
+      if (!values.rebuild) fail(`Use "${product.cliName} render --rebuild [--version ID]".`);
+      const { buildApp } = await import('./app.js');
+      const built = await buildApp(quietConfig(), {
+        scheduler: false,
+        logger: false,
+        renders: false,
+      });
+      try {
+        const ctx = built.ctx;
+        let q = ctx.db.selectFrom('proof_versions').select(['id', 'number', 'original_name']);
+        if (values.version) q = q.where('id', '=', values.version);
+        const versions = await q.execute();
+        if (!versions.length)
+          fail(values.version ? 'No version with that id.' : 'There are no versions yet.');
+        for (const v of versions) {
+          await ctx.db
+            .updateTable('proof_versions')
+            .set({ render_status: 'queued', render_error_code: null, render_error_detail: null })
+            .where('id', '=', v.id)
+            .execute();
+          await ctx.renders.enqueue(v.id);
+        }
+        console.log(`Preparing ${versions.length} version(s)…`);
+        await ctx.renders.start();
+        await ctx.renders.idle(24 * 3600_000, { includeDelayed: true });
+        const rows = await ctx.db
+          .selectFrom('proof_versions')
+          .select(['render_status', 'render_error_code'])
+          .where(
+            'id',
+            'in',
+            versions.map((v) => v.id),
+          )
+          .execute();
+        const failed = rows.filter((r) => r.render_status !== 'ready');
+        console.log(`Done: ${rows.length - failed.length} ready, ${failed.length} failed.`);
+        for (const f of failed) console.log(`  - ${f.render_error_code ?? f.render_status}`);
+        process.exitCode = failed.length ? 1 : 0;
+      } finally {
+        await built.stop();
+      }
+      break;
+    }
     case 'doctor': {
       const checks = await doctor();
       for (const c of checks) {

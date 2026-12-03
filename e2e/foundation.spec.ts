@@ -12,7 +12,7 @@ async function signIn(page: Page, email: string) {
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByRole('heading', { name: /^Welcome/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Projects', level: 1 })).toBeVisible();
 }
 
 test.describe.serial('foundation', () => {
@@ -31,7 +31,7 @@ test.describe.serial('foundation', () => {
     await page.getByRole('switch', { name: 'Add an example project' }).uncheck();
     await page.getByRole('button', { name: 'Finish setup' }).click();
 
-    await expect(page.getByRole('heading', { name: 'Welcome, Olive' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Projects', level: 1 })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Main' })).toContainText('Harrow Studio');
     await expect(page.getByRole('link', { name: 'Administration' })).toBeVisible();
   });
@@ -61,7 +61,7 @@ test.describe.serial('foundation', () => {
     await page.getByLabel('Your name').fill('Ana Reyes');
     await page.getByLabel('Password').fill(PASSWORD);
     await page.getByRole('button', { name: 'Create account' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome, Ana' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Projects', level: 1 })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Administration' })).toHaveCount(0);
 
     // The used invite no longer works.
