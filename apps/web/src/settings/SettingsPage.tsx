@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Your account: profile, appearance, password, two-factor sign-in, sessions.
+// Your account: profile, appearance, notifications, password, two-factor sign-in, sessions.
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Monitor } from 'lucide-react';
 import type { Me, Session, UserPreferences } from '@opensuite/proof-shared';
@@ -8,7 +8,8 @@ import { relativeTime, fullTime } from '../lib/format';
 import { t } from '../lib/i18n';
 import { applyPreferences } from '../lib/theme';
 import { toast, toastError, useStore } from '../lib/store';
-import { Field, Spinner, useTitle } from '../components/ui';
+import { Field, Spinner, Switch, useTitle } from '../components/ui';
+import { disablePush, enablePush, pushState, type PushState } from '../lib/push';
 import { TwoFactorSetup } from './TwoFactorSetup';
 
 export function SettingsPage() {
@@ -20,6 +21,7 @@ export function SettingsPage() {
       </header>
       <Profile />
       <Appearance />
+      <Notifications />
       <Security />
       <Sessions />
     </div>
@@ -79,6 +81,179 @@ function Profile() {
           </button>
         </div>
       </form>
+    </section>
+  );
+}
+
+const DELAYS = [
+  { value: 0, label: () => t('Right away') },
+  { value: 15, label: () => t('After 15 minutes') },
+  { value: 30, label: () => t('After 30 minutes') },
+  { value: 60, label: () => t('After 1 hour') },
+  { value: 240, label: () => t('After 4 hours') },
+  { value: 1440, label: () => t('Once a day') },
+];
+
+/** Email, quiet hours and push on this device (PRD N-2, N-3, N-4). */
+function Notifications() {
+  const me = useStore((s) => s.me)!;
+  const p = me.preferences;
+  const [push, setPush] = useState<PushState | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [quiet, setQuiet] = useState(p.quietHours);
+
+  useEffect(() => {
+    void pushState()
+      .then(setPush)
+      .catch(() => setPush('unsupported'));
+  }, []);
+  // The emailed settings link lands here (/settings#notifications or /settings/notifications).
+  useEffect(() => {
+    if (location.hash === '#notifications' || location.pathname.endsWith('/notifications'))
+      document.getElementById('notifications')?.scrollIntoView();
+  }, []);
+
+  const save = async (patch: Partial<UserPreferences>) => {
+    try {
+      useStore.setState({ me: await api.patch<Me>('/me', { preferences: patch }) });
+    } catch (err) {
+      toastError(err);
+    }
+  };
+  const togglePush = async (on: boolean) => {
+    setPushBusy(true);
+    try {
+      const next = on ? await enablePush() : await disablePush();
+      setPush(next);
+      if (on && next === 'denied')
+        toast(
+          t('Your browser blocked notifications. Allow them in the site settings, then try again.'),
+          'error',
+        );
+    } catch (err) {
+      toastError(err);
+    } finally {
+      setPushBusy(false);
+    }
+  };
+  const quietValid = /^\d\d:\d\d$/.test(quiet.start) && /^\d\d:\d\d$/.test(quiet.end);
+
+  return (
+    <section
+      className="card"
+      id="notifications"
+      aria-labelledby="notifications-title"
+      tabIndex={-1}
+    >
+      <h2 id="notifications-title">{t('Notifications')}</h2>
+      <div className="stack narrow">
+        <Switch
+          label={t('Email me')}
+          hint={t(
+            'Review requests and mentions arrive at once. Everything else comes in one digest email.',
+          )}
+          checked={p.emailNotifications}
+          onChange={(v) => void save({ emailNotifications: v })}
+        />
+        <div className="field">
+          <label htmlFor="digest-delay">{t('Send the digest')}</label>
+          <select
+            id="digest-delay"
+            value={p.emailDelayMinutes}
+            disabled={!p.emailNotifications}
+            onChange={(e) => void save({ emailDelayMinutes: Number(e.target.value) })}
+            aria-describedby="digest-delay-hint"
+          >
+            {DELAYS.some((d) => d.value === p.emailDelayMinutes) ? null : (
+              <option value={p.emailDelayMinutes}>
+                {t('After {n} minutes', { n: p.emailDelayMinutes })}
+              </option>
+            )}
+            {DELAYS.map((d) => (
+              <option key={d.value} value={d.value}>
+                {d.label()}
+              </option>
+            ))}
+          </select>
+          <div id="digest-delay-hint" className="field-hint">
+            {t('We skip anything you’ve already read in the app.')}
+          </div>
+        </div>
+        <Switch
+          label={t('Quiet hours')}
+          hint={t('No email or device notifications during these hours, in your timezone ({tz}).', {
+            tz: me.timezone,
+          })}
+          checked={quiet.enabled}
+          onChange={(v) => {
+            const next = { ...quiet, enabled: v };
+            setQuiet(next);
+            void save({ quietHours: next });
+          }}
+        />
+        {quiet.enabled && (
+          <form
+            className="row wrap"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (quietValid)
+                void save({ quietHours: quiet }).then(() => toast(t('Quiet hours saved')));
+            }}
+          >
+            <div className="field">
+              <label htmlFor="quiet-start">{t('From')}</label>
+              <input
+                id="quiet-start"
+                type="time"
+                value={quiet.start}
+                onChange={(e) => setQuiet({ ...quiet, start: e.target.value })}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="quiet-end">{t('Until')}</label>
+              <input
+                id="quiet-end"
+                type="time"
+                value={quiet.end}
+                onChange={(e) => setQuiet({ ...quiet, end: e.target.value })}
+              />
+            </div>
+            <div className="field">
+              <button className="btn" disabled={!quietValid}>
+                {t('Save quiet hours')}
+              </button>
+            </div>
+          </form>
+        )}
+        <div>
+          <h3 className="small">{t('Notifications on this device')}</h3>
+          {push === null ? (
+            <Spinner label={t('Checking this browser…')} />
+          ) : push === 'unsupported' ? (
+            <p className="small muted">
+              {t(
+                'This browser can’t show notifications from here. On a phone, add this site to your home screen first.',
+              )}
+            </p>
+          ) : (
+            <Switch
+              label={t('Show notifications on this device')}
+              hint={
+                push === 'denied'
+                  ? t(
+                      'Your browser blocks notifications for this site. Allow them in the site settings, then turn this on.',
+                    )
+                  : t(
+                      'Only when you aren’t looking at the app. Each device you use is set up separately.',
+                    )
+              }
+              checked={push === 'on'}
+              disabled={pushBusy || push === 'denied'}
+              onChange={(v) => void togglePush(v)}
+            />
+          )}
+        </div>
+      </div>
     </section>
   );
 }

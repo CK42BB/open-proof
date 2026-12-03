@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The suite shell: left nav (suite mark + product glyph), main content. Same layout in every
 // suite product (brand/CLAUDE.brand.md §4). On narrow screens the nav becomes a top bar.
-import { useState, type ReactNode } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
-import { FolderOpen, LogOut, Menu, Settings, Shield } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { ClipboardCheck, FolderOpen, LogOut, Menu, Settings, Shield } from 'lucide-react';
 import { product } from '@opensuite/brand';
 import { isAdmin } from '@opensuite/proof-shared';
-import { t } from '../lib/i18n';
+import { plural, t } from '../lib/i18n';
+import { useNotifications } from '../lib/notifications';
+import { onPushNavigate } from '../lib/push';
 import { useStore } from '../lib/store';
+import { NotificationsBell } from './NotificationsBell';
 import { Avatar, Glyph } from './ui';
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -16,6 +19,21 @@ export function Shell({ children }: { children: ReactNode }) {
   const signOut = useStore((s) => s.signOut);
   const [open, setOpen] = useState(false);
   const location = useLocation();
+  const navigate = useNavigate();
+  const waiting = useNotifications((s) => s.reviewsWaiting);
+
+  useEffect(() => {
+    void useNotifications
+      .getState()
+      .loadReviewCount()
+      .catch(() => {});
+    const stop = onPushNavigate((url) => navigate(url));
+    return () => {
+      stop();
+      useNotifications.getState().reset();
+    };
+  }, [navigate]);
+
   const link = ({ isActive }: { isActive: boolean }) => (isActive ? 'nav-link active' : 'nav-link');
 
   return (
@@ -31,6 +49,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <strong>{product.name}</strong>
             {org && <span>{org}</span>}
           </div>
+          <NotificationsBell />
           <button
             type="button"
             className="icon-btn nav-toggle"
@@ -53,6 +72,22 @@ export function Shell({ children }: { children: ReactNode }) {
             end
           >
             <FolderOpen size={16} strokeWidth={1.75} aria-hidden="true" /> {t('Projects')}
+          </NavLink>
+          <NavLink to="/reviews" className={link}>
+            <ClipboardCheck size={16} strokeWidth={1.75} aria-hidden="true" /> {t('My reviews')}
+            {!!waiting && (
+              <span className="nav-count tabular">
+                {waiting}
+                <span className="sr-only">
+                  {' '}
+                  {plural(
+                    waiting,
+                    'proof waiting for your decision',
+                    'proofs waiting for your decision',
+                  )}
+                </span>
+              </span>
+            )}
           </NavLink>
           <NavLink to="/settings" className={link}>
             <Settings size={16} strokeWidth={1.75} aria-hidden="true" /> {t('Your account')}

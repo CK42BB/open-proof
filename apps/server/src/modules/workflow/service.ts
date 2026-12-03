@@ -7,7 +7,11 @@
 // Decisions are evidence: rows are only ever inserted, except `superseded_by`, which is set
 // by supersede() below and nowhere else.
 import {
+  canCommentOn,
+  canCreateShareLink,
+  canDownloadSource,
   canManageReview,
+  canTriageThreads,
   decideBlocker,
   deriveStatus,
   isApproval,
@@ -234,7 +238,7 @@ interface EffectContext {
 }
 
 async function runEffects(ctx: Ctx, proof: ProofsTable, effects: Effect[], ec: EffectContext) {
-  const url = `/p/${proof.id}`;
+  const url = `/proofs/${proof.id}`;
   const v = ec.versionNumber ?? (await currentVersionNumber(ctx, proof));
   for (const e of effects) {
     switch (e.type) {
@@ -534,6 +538,11 @@ export async function reviewState(ctx: Ctx, pa: ProofAccess): Promise<ReviewStat
           })
         : 'no_active_review',
       canManage: canManageReview(fresh.grant),
+      canComment: canCommentOn(fresh.grant, 'everyone'),
+      canCommentInternal: canCommentOn(fresh.grant, 'internal'),
+      canTriage: canTriageThreads(fresh.grant),
+      canDownload: canDownloadSource(fresh.grant),
+      canShare: canCreateShareLink(fresh.grant, { canDownload: false, canDecide: false }),
     },
     openThreadCount: Number(open?.n ?? 0),
   };
@@ -1215,7 +1224,7 @@ export async function versionReady(ctx: Ctx, versionId: string) {
       actor: { type: 'user', id: v.uploaded_by },
       title: `Version ${v.number} of ${v.name} is ready`,
       text: '',
-      url: `/p/${v.id}`,
+      url: `/proofs/${v.id}`,
       urgent: false,
     },
   );

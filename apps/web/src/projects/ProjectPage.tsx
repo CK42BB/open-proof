@@ -25,7 +25,9 @@ import { api, ApiError, errorMessage } from '../lib/api';
 import { fullTime, relativeTime } from '../lib/format';
 import { plural, t } from '../lib/i18n';
 import { useProjects } from '../lib/projects';
+import { brand } from '@opensuite/brand';
 import { toast, toastError, useStore } from '../lib/store';
+import { StatusChip } from '../components/StatusChip';
 import { ACCEPT, useUploads } from '../lib/uploads';
 import { RenderState } from '../components/RenderState';
 import { Alert, EmptyState, Field, Modal, Spinner, useTitle } from '../components/ui';
@@ -357,6 +359,7 @@ function ProofCard({ proof, onEdit }: { proof: Proof; onEdit?: () => void }) {
           )}
         </div>
         <div className="row wrap small muted">
+          {proof.status !== 'draft' && <StatusChip status={proof.status} size="sm" />}
           {v && <span className="tag">{t('v{n}', { n: v.number })}</span>}
           {proof.openThreadCount > 0 && (
             <span
@@ -543,6 +546,8 @@ function EditProofModal({
 }
 
 function ProjectSettingsModal({ project, onClose }: { project: Project; onClose: () => void }) {
+  const orgAdmin = useStore((s) => !!s.me && (s.me.role === 'owner' || s.me.role === 'admin'));
+  const [chatUrl, setChatUrl] = useState('');
   const navigate = useNavigate();
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description);
@@ -644,6 +649,49 @@ function ProjectSettingsModal({ project, onClose }: { project: Project; onClose:
               'Archiving makes the project read-only and hides it from inboxes. You can unarchive it at any time.',
             )}
           </p>
+          {orgAdmin && (
+            <fieldset className="stack-tight">
+              <legend>{t('Post to {chat}', { chat: brand.products.chat.name })}</legend>
+              <p className="small muted">
+                {project.chatConnected
+                  ? t('Review requests, changes and approvals are posted to a Chat channel.')
+                  : t(
+                      'Paste a Chat channel’s incoming-webhook URL to post review requests, changes and approvals there.',
+                    )}
+              </p>
+              <div className="row">
+                <input
+                  aria-label={t('Chat webhook URL')}
+                  type="url"
+                  className="grow"
+                  value={chatUrl}
+                  placeholder={
+                    project.chatConnected
+                      ? t('Connected. Paste a new URL to change it.')
+                      : 'https://'
+                  }
+                  onChange={(e) => setChatUrl(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={!chatUrl}
+                  onClick={() => void patch({ chatWebhookUrl: chatUrl }).then(() => setChatUrl(''))}
+                >
+                  {t('Connect')}
+                </button>
+                {project.chatConnected && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => void patch({ chatWebhookUrl: '' })}
+                  >
+                    {t('Disconnect')}
+                  </button>
+                )}
+              </div>
+            </fieldset>
+          )}
         </form>
       )}
     </Modal>

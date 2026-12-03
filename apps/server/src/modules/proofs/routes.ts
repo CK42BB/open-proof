@@ -225,7 +225,10 @@ export function proofRoutes(app: FastifyInstance, ctx: Ctx) {
 
   // Originals: attachment downloads, with byte ranges so pdf.js can stream large PDFs.
   // Guests download only when their invitation or link allows it (off by default, PRD S-6).
-  app.get('/versions/:id/source', async (req, reply) => {
+  // Files are authorized per request and cached immutable; a deep-zoom session loads hundreds
+  // of tiles a minute, so these routes sit outside the general per-IP request limit.
+  const fileRoute = { config: { rateLimit: false } } as const;
+  app.get('/versions/:id/source', fileRoute, async (req, reply) => {
     const principal = callerOf(req);
     const vc = await versionAccess(ctx, principal, (req.params as { id: string }).id);
     if (!canDownloadSource(vc.grant)) throw notFound('Version');
@@ -273,7 +276,7 @@ export function proofRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   // Renditions: content-addressed by render job id, so they're cached as immutable.
-  app.get('/versions/:id/r/*', async (req, reply) => {
+  app.get('/versions/:id/r/*', fileRoute, async (req, reply) => {
     const principal = callerOf(req);
     const { id, '*': rel } = req.params as { id: string; '*': string };
     if (!RENDITION_PATH.test(rel)) throw notFound('File');

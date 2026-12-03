@@ -8,8 +8,12 @@ import path from 'node:path';
 import { product } from '@opensuite/brand';
 
 const PORT = 18_081;
-const dataDir = mkdtempSync(path.join(tmpdir(), `${product.code}-e2e-`));
+// Workers load this file again: reuse the main process's data directory (set below).
+const dataDir =
+  process.env.E2E_DATA_DIR ?? mkdtempSync(path.join(tmpdir(), `${product.code}-e2e-`));
 const P = product.envPrefix;
+// Specs read the mail outbox (SMTP_URL=outbox:) from here.
+process.env.E2E_DATA_DIR = dataDir;
 
 export default defineConfig({
   testDir: '.',
@@ -34,6 +38,7 @@ export default defineConfig({
       [`${P}PUBLIC_URL`]: `http://localhost:${PORT}`,
       [`${P}LOG_LEVEL`]: process.env.E2E_DEBUG ? 'info' : 'warn',
       NODE_ENV: 'test',
+      SMTP_URL: 'outbox:',
     },
   },
 });

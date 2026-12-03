@@ -1,0 +1,207 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Review panel, decision bar, guest coach and the send/share sheets. Tokens only. */
+
+.review-panel {
+  padding: var(--space-4);
+  padding-top: var(--space-6);
+}
+.panel-heading {
+  margin: 0;
+  font-size: var(--size-small);
+  font-weight: 600;
+  color: var(--text-soft);
+}
+.participants,
+.decision-record,
+.share-links,
+.link-list,
+.chips {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.participant {
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+.participant-actions {
+  gap: 0;
+}
+.decision-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+  color: var(--text);
+}
+.decision-state.d-approved svg {
+  color: var(--status-approved);
+}
+.decision-state.d-approved_with_changes svg {
+  color: var(--status-approved-with-changes);
+}
+.decision-state.d-changes_required svg {
+  color: var(--status-changes-required);
+}
+.decision-state.d-not_relevant svg,
+.decision-state.d-waiting svg {
+  color: var(--status-not-relevant);
+}
+.record {
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+.record.superseded > .row strong,
+.record.superseded > .row .decision-state {
+  text-decoration: line-through;
+  color: var(--text-soft);
+}
+.record-note {
+  margin: var(--space-1) 0 0;
+  white-space: pre-wrap;
+}
+.record-meta {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px var(--space-2);
+  margin: var(--space-1) 0 0;
+}
+.record-meta dt,
+.record-meta dd {
+  margin: 0;
+}
+.hash {
+  font-family: var(--font-mono);
+  font-size: var(--size-tiny);
+}
+
+/* Decision bar: under the artwork, never covering it. */
+.decision-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border);
+  background: var(--bg-soft);
+}
+.decision-bar.decided {
+  flex-wrap: nowrap;
+}
+.decision-bar.decided p {
+  margin: 0;
+}
+.decision-head {
+  display: flex;
+  flex-direction: column;
+  min-width: 12rem;
+}
+.decision-title {
+  margin: 0;
+  font-size: var(--size-body);
+}
+.decision-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.decision-btn.d-approved svg {
+  color: var(--status-approved);
+}
+.decision-btn.d-approved_with_changes svg {
+  color: var(--status-approved-with-changes);
+}
+.decision-btn.d-changes_required svg {
+  color: var(--status-changes-required);
+}
+.decision-btn.d-not_relevant svg {
+  color: var(--status-not-relevant);
+}
+
+.reviewing-as {
+  color: var(--text-soft);
+  white-space: nowrap;
+}
+
+/* Guest coach: a small card next to the control it explains. */
+.coach {
+  position: fixed;
+  z-index: 50;
+  width: min(320px, calc(100vw - var(--space-5)));
+  padding: var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  box-shadow: var(--shadow-lg);
+}
+.coach p {
+  margin: 0 0 var(--space-2);
+}
+.coach-target {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* Send for review */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--bg-soft);
+}
+.options {
+  margin: 0;
+  padding: var(--space-1) 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+.options li {
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+}
+.options li:hover {
+  background: var(--bg-hover);
+}
+.share-link {
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+.share-link.inactive {
+  color: var(--text-soft);
+}
+
+@media (max-width: 760px) {
+  .decision-bar {
+    padding: var(--space-2) var(--space-3);
+  }
+  .decision-head {
+    min-width: 0;
+  }
+  .decision-buttons {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+  .decision-bar.decided {
+    flex-wrap: wrap;
+  }
+}
+@media (pointer: coarse) {
+  .decision-btn,
+  .chip .icon-btn,
+  .participant-actions .icon-btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}

@@ -341,7 +341,7 @@ export function sharingRoutes(app: FastifyInstance, ctx: Ctx) {
           text: body.note
             ? `${body.email}: ${body.note}`
             : `${body.email} asked for an invitation.`,
-          url: `/p/${proof.id}?panel=review`,
+          url: `/proofs/${proof.id}?panel=review`,
           urgent: true,
         });
       return { requested: true };

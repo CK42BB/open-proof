@@ -94,7 +94,7 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
         ? pa.principal.user.display_name
         : (pa.principal.guest?.name ?? 'A reviewer');
     const text = body.length > 140 ? `${body.slice(0, 139)}…` : body;
-    const url = `/p/${pa.proof.id}?thread=${rootId}`;
+    const url = `/proofs/${pa.proof.id}?thread=${rootId}`;
     if (mentions.length) {
       await ctx.db
         .insertInto('comment_mentions')

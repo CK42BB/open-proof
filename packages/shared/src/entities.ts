@@ -385,6 +385,15 @@ export interface ReviewState {
     /** Null when the caller can decide now. */
     blocker: DecideBlocker | null;
     canManage: boolean;
+    /** Start or reply to everyone-visible threads. */
+    canComment: boolean;
+    /** Post internal-only threads (internal people). */
+    canCommentInternal: boolean;
+    /** Resolve, reopen, move pins, change visibility (internal people). */
+    canTriage: boolean;
+    canDownload: boolean;
+    /** Create share links (view and comment; managers also download and decide). */
+    canShare: boolean;
   };
   /** Open everyone-visible threads on the current version (what the decision guard counts). */
   openThreadCount: number;
