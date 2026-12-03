@@ -1,6 +1,6 @@
 ---
 name: suite-core-conventions
-description: How to build features in the Open Suite monorepo the way OpenCorpoChat established - module boundaries, routes with Zod and OpenAPI, pure authorization, realtime events, portable migrations, jobs, core package extraction, tests, licensing and DCO. Use when adding or changing any server module, route, event, migration, job or packages/core-* code in any suite product.
+description: How to build features in the Open Suite monorepo the way OpenChat (formerly OpenCorpoChat) established - module boundaries, routes with Zod and OpenAPI, pure authorization, realtime events, portable migrations, jobs, core package extraction, tests, licensing and DCO. Use when adding or changing any server module, route, event, migration, job or packages/core-* code in any suite product.
 ---
 
 # Suite core conventions

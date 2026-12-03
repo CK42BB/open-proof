@@ -33,7 +33,7 @@ export const brand = {
       "exportFormat": "ochat-export",
       "legacyExportFormat": "ocpc-export",
       "glyph": "assets/glyphs/chat.svg",
-      "sourceUrl": "https://github.com/CK42BB/opencorpochat"
+      "sourceUrl": "https://github.com/CK42BB/open-chat"
     },
     "proof": {
       "name": "OpenProof",

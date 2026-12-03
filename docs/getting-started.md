@@ -16,6 +16,10 @@ docker run -d --name oproof -p 8081:8081 -v oproof-data:/data \
 
 Open http://localhost:8081.
 
+### Explore the demo
+
+On a fresh instance, `docker exec -it oproof oproof seed-demo` creates a fictional design studio (Harrow & Pine) with two clients, a dozen comments and a poster on its second version. It prints the sign-in details. Every demo account uses the same password.
+
 ## Install for your team (HTTPS)
 
 ```sh

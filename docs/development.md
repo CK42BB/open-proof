@@ -12,7 +12,7 @@ pnpm dev
 - Web: http://localhost:5173 (Vite proxies `/api` and the WebSocket to the server).
 - API: http://localhost:8081. Data lives in `apps/server/data/`; delete it to start over.
 
-Node 22.12 or later and pnpm 10 are required (`corepack enable`).
+Node 22.13 or later and pnpm 10 are required (`corepack enable`).
 
 ## Checks
 
