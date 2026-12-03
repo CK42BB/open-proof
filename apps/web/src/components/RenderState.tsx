@@ -16,7 +16,7 @@ export function RenderState({
   detailed?: boolean;
   live?: boolean;
 }) {
-  const progress = useProjects((s) => s.progress[version.id]);
+  const progress = useProjects((s) => s.progress.get(version.id));
   if (version.renderStatus === 'ready') return null;
   if (version.renderStatus === 'failed')
     return (

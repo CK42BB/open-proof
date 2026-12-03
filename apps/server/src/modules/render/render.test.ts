@@ -106,6 +106,20 @@ describe('svg renderer', () => {
     expect(s).toContain('data:image/png');
   });
 
+  it('leaves no script tags behind, however they are split or spaced', () => {
+    for (const evil of [
+      '<scr<script>x</script>ipt>alert(1)</script>',
+      '<script>a</script\t\n bar>',
+      '<SCRIPT src=x>',
+      '<script/>',
+      '<foreignObject><foreignObject>x</foreignObject></foreignObject>',
+      '<scr<foreignObject/>ipt>',
+    ])
+      expect(sanitizeSvg(`<svg>${evil}<rect/></svg>`)).not.toMatch(
+        /<\/?\s*(script|foreignObject)/i,
+      );
+  });
+
   it('rejects broken SVG', async () => {
     await failsWith(
       render('bad.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10"><g>')),
