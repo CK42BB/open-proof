@@ -627,7 +627,8 @@ export function Composer({
     try {
       await onPost(text, visibility);
     } catch (err) {
-      setError(errorMessage(err));
+      // Cancelled (the person closed the "who are you?" sheet): keep the draft, no error.
+      if ((err as Error).name !== 'AbortError') setError(errorMessage(err));
       setBusy(false);
     }
   };

@@ -5,7 +5,8 @@
 import { api } from './api';
 import { useStore } from './store';
 
-export type PushState = 'unsupported' | 'denied' | 'off' | 'on';
+/** `server_off`: the operator hasn't turned Web Push on (OPROOF_WEB_PUSH). */
+export type PushState = 'server_off' | 'unsupported' | 'denied' | 'off' | 'on';
 
 export function pushSupported() {
   return (
@@ -30,6 +31,7 @@ async function registration() {
 
 /** Is this browser subscribed right now? */
 export async function pushState(): Promise<PushState> {
+  if (!useStore.getState().info?.vapidPublicKey) return 'server_off';
   if (!pushSupported()) return 'unsupported';
   if (Notification.permission === 'denied') return 'denied';
   const reg = await navigator.serviceWorker.getRegistration('/');

@@ -250,3 +250,37 @@ export function useTitle(page: string) {
     document.title = [page, org].filter(Boolean).join(' · ');
   }, [page, org]);
 }
+
+/** Confirmation for actions that take something away: names the thing and the consequence. */
+export function ConfirmDialog({
+  title,
+  children,
+  confirmLabel,
+  onConfirm,
+  onCancel,
+}: {
+  title: string;
+  children: ReactNode;
+  confirmLabel: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <Modal
+      title={title}
+      onClose={onCancel}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onCancel}>
+            {t('Cancel')}
+          </button>
+          <button type="button" className="btn btn-danger" onClick={onConfirm}>
+            {confirmLabel}
+          </button>
+        </>
+      }
+    >
+      <p>{children}</p>
+    </Modal>
+  );
+}

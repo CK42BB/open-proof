@@ -103,6 +103,7 @@ async function getWebPush(ctx: Ctx) {
 }
 
 export async function sendPush(ctx: Ctx, userId: string, payload: Record<string, unknown>) {
+  if (!ctx.config.webPush) return;
   const subs = await ctx.db
     .selectFrom('push_subscriptions')
     .selectAll()

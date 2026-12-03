@@ -148,3 +148,10 @@
     min-width: 44px;
   }
 }
+
+/* Phones: keep zoom buttons (the viewer hides them there; Compare has no pinch zoom). */
+@media (max-width: 760px) {
+  .compare .zoom-step {
+    display: inline-flex;
+  }
+}

@@ -81,7 +81,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         ssoOnly: ssoOnly(ctx),
         maxUploadMb: s.maxUploadMb,
         email: !!ctx.config.smtp,
-        vapidPublicKey: ctx.config.vapid.publicKey,
+        vapidPublicKey: ctx.config.webPush ? ctx.config.vapid.publicKey : null,
         privacyNoticeUrl: s.privacyNoticeUrl,
       };
     },

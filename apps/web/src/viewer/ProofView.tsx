@@ -57,8 +57,10 @@ import { InfoPanel } from './InfoPanel';
 import type { PDFDocumentProxy, PDFPageProxy } from './pdf';
 import { Stage, type StageController } from './Stage';
 import { Composer, ThreadPanel, sortThreads, type Caps, type Who } from './ThreadPanel';
-import { DecisionBar } from './DecisionBar';
+import { DecisionBar, DECISION_LABELS } from './DecisionBar';
+import { STATUS } from '../components/StatusChip';
 import { GuestCoach } from './GuestCoach';
+import { GuestIdentity } from './GuestIdentity';
 import { IdentifySheet } from './IdentifySheet';
 import { ReviewPanel } from './ReviewPanel';
 import './viewer.css';
@@ -110,6 +112,8 @@ export function ProofView() {
   const [identify, setIdentify] = useState<{
     reason: 'comment' | 'decide';
     then?: () => void;
+    /** Closing the sheet cancels the pending comment (the composer stays open, not stuck). */
+    cancel?: () => void;
   } | null>(null);
   const version = useVersion();
   const detail = useProjects((s) => (proof ? s.details[proof.projectId] : undefined));
@@ -290,8 +294,24 @@ export function ProofView() {
               name: nameFor(ev.data.comment.authorType, ev.data.comment.authorId),
             }),
           );
-        if (ev.type === 'decision.created' && ev.data.decision.proofId === id)
-          say(t('{name} recorded a decision', { name: ev.data.decision.name }));
+        if (
+          ev.type === 'decision.created' &&
+          ev.data.decision.proofId === id &&
+          (ev.data.decision.principalType !== viewer.type ||
+            ev.data.decision.principalId !== viewer.id)
+        )
+          say(
+            t('{name}: {decision} on v{n}', {
+              name: ev.data.decision.name,
+              decision: DECISION_LABELS[ev.data.decision.decision](),
+              n: ev.data.decision.versionNumber,
+            }),
+          );
+        if (ev.type === 'review.updated' && ev.data.review.proofId === id) {
+          const before = useReview.getState().review?.status;
+          if (before && before !== ev.data.review.status)
+            say(t('The proof is now: {status}', { status: STATUS[ev.data.review.status].label() }));
+        }
       }),
     [id, viewer, nameFor, say],
   );
@@ -333,6 +353,7 @@ export function ProofView() {
       return new Promise<void>((resolve, reject) =>
         setIdentify({
           reason: 'comment',
+          cancel: () => reject(Object.assign(new Error('cancelled'), { name: 'AbortError' })),
           then: () => {
             void useReview
               .getState()
@@ -508,25 +529,7 @@ export function ProofView() {
           </select>
         )}
         <span className="grow" />
-        {!me && guest && (
-          <span className="reviewing-as small hide-narrow">
-            {guest.identified
-              ? t('Reviewing as {name}', { name: guest.name || guest.email || '' })
-              : t('Viewing a shared link')}{' '}
-            <button
-              type="button"
-              className="link-btn"
-              onClick={() =>
-                void useGuest
-                  .getState()
-                  .signOut()
-                  .then(() => (window.location.href = `/signed-out?proof=${proof.id}`))
-              }
-            >
-              {guest.identified ? t('Not you?') : t('Leave')}
-            </button>
-          </span>
-        )}
+        {!me && <GuestIdentity proofId={proof.id} className="wide-only" />}
         {versions.length > 1 && (
           <Link
             className="btn btn-sm"
@@ -879,7 +882,10 @@ export function ProofView() {
       {identify && (
         <IdentifySheet
           reason={identify.reason}
-          onClose={() => setIdentify(null)}
+          onClose={() => {
+            identify.cancel?.();
+            setIdentify(null);
+          }}
           onDone={() => {
             const then = identify.then;
             setIdentify(null);
@@ -895,9 +901,7 @@ export function ProofView() {
       {!me && guest && guest.identified && !guest.coached && ready && (
         <GuestCoach onDone={() => void useGuest.getState().markCoached()} />
       )}
-      <div className="sr-only" aria-live="polite" key={announcement.n}>
-        {announcement.text}
-      </div>
+      <LiveRegion announcement={announcement} />
       {help && (
         <ShortcutsModal
           onClose={() => setHelp(false)}
@@ -983,5 +987,23 @@ function ShortcutsModal({
         </tbody>
       </table>
     </Modal>
+  );
+}
+
+/**
+ * One persistent polite region. Each announcement clears it, then sets the text on the next
+ * frame, so screen readers read repeats and regions are never inserted already filled.
+ */
+function LiveRegion({ announcement }: { announcement: { text: string; n: number } }) {
+  const [text, setText] = useState('');
+  useEffect(() => {
+    setText('');
+    const f = requestAnimationFrame(() => setText(announcement.text));
+    return () => cancelAnimationFrame(f);
+  }, [announcement]);
+  return (
+    <div className="sr-only" aria-live="polite" aria-atomic="true">
+      {text}
+    </div>
   );
 }

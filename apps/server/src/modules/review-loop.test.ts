@@ -58,7 +58,11 @@ beforeAll(async () => {
     });
   });
   await new Promise<void>((r) => chat.listen(0, '127.0.0.1', r));
-  srv = await startTestServer({ RENDER_CONCURRENCY: '2' }, { SMTP_URL: 'outbox:' });
+  srv = await startTestServer(
+    // The mock Chat listens on 127.0.0.1, a private address the operator must allow.
+    { RENDER_CONCURRENCY: '2', OUTBOUND_PRIVATE_HOSTS: '127.0.0.1', WEB_PUSH: 'true' },
+    { SMTP_URL: 'outbox:' },
+  );
   owner = await setupOrg(srv);
   ana = await invite(owner, srv, 'ana');
   ben = await invite(owner, srv, 'ben');
@@ -539,6 +543,37 @@ describe('mentions, follow and quiet email', () => {
     expect(
       (await ana.client.post('/push/subscribe', { ...sub, endpoint: 'http://x.test' })).status,
     ).toBe(400);
+  });
+});
+
+describe('outbound safety', () => {
+  it('Chat posts to private addresses only for hosts the operator allowed', async () => {
+    const { safePostJson } = await import('../lib/safe-fetch.js');
+    const port = (chat.address() as { port: number }).port;
+    await expect(safePostJson(`http://127.0.0.1:${port}/hook`, { text: 'x' })).rejects.toThrow(
+      /Blocked/,
+    );
+    await expect(safePostJson('http://169.254.169.254/latest', {})).rejects.toThrow(/Blocked/);
+    await expect(safePostJson('file:///etc/passwd', {})).rejects.toThrow(/protocol/);
+    expect(
+      await safePostJson(
+        `http://127.0.0.1:${port}/hook`,
+        { text: 'ok' },
+        { allowPrivateHosts: ['127.0.0.1'] },
+      ),
+    ).toBe(200);
+  });
+
+  it('Web Push is off unless the operator turns it on', async () => {
+    const off = await startTestServer();
+    try {
+      const o = await setupOrg(off);
+      expect((await o.get('/info')).body.vapidPublicKey).toBeNull();
+      const sub = { endpoint: 'https://push.example.test/abc', keys: { p256dh: 'k', auth: 'a' } };
+      expect((await o.post('/push/subscribe', sub)).status).toBe(409);
+    } finally {
+      await off.close();
+    }
   });
 });
 

@@ -22,6 +22,12 @@ export interface Drawer {
 // ----- Bitmap cache (LRU) -----
 
 const MAX_BITMAPS = 300;
+/**
+ * Tiles one drawer may ask for at once. Compare shows two drawers; if together they needed more
+ * than the cache holds, each loaded tile would evict one the other shows and they'd redraw each
+ * other forever. A third of the cache each leaves room for both plus the previews.
+ */
+export const TILE_BUDGET = Math.floor(MAX_BITMAPS / 3);
 const cache = new Map<string, ImageBitmap>();
 const pending = new Map<string, Promise<ImageBitmap | null>>();
 
@@ -109,12 +115,22 @@ export class ImageDrawer implements Drawer {
   private preview: ImageBitmap | null = null;
   private dzi: Dzi | null = null;
   private disposed = false;
+  private frame = 0;
+  private onDirty: () => void;
 
   constructor(
     private canvas: HTMLCanvasElement,
     private page: PageAssets,
-    private onDirty: () => void,
+    onDirty: () => void,
   ) {
+    // Many tiles arrive at once: redraw at most once per frame.
+    this.onDirty = () => {
+      if (this.frame || this.disposed) return;
+      this.frame = requestAnimationFrame(() => {
+        this.frame = 0;
+        if (!this.disposed) onDirty();
+      });
+    };
     if (page.preview)
       void loadBitmap(page.preview).then((b) => {
         this.preview = b;
@@ -141,15 +157,26 @@ export class ImageDrawer implements Drawer {
     if (!d) return;
     const k = d.w / W; // DZI pixels per page unit (1 for images)
     const L = dziMaxLevel(d.w, d.h);
-    const level = dziLevelFor(vp.zoom / k, dpr, d.w, d.h);
-    const levelScale = 2 ** (L - level); // DZI pixels per level pixel
+    let level = dziLevelFor(vp.zoom / k, dpr, d.w, d.h);
+    let levelScale = 2 ** (L - level); // DZI pixels per level pixel
     const previewScale =
       Math.max(d.w, d.h) / Math.max(this.preview?.width ?? 1, this.preview?.height ?? 1);
     if (this.preview && levelScale >= previewScale) return; // the preview is already sharp enough
     ctx.imageSmoothingEnabled = (vp.zoom * dpr) / k < 2;
     const pageInDzi = { w: d.w, h: d.h };
     const vpDzi = { zoom: vp.zoom / k, panX: vp.panX, panY: vp.panY };
-    const range = dziVisibleTiles(vpDzi, view, pageInDzi, level, d.tileSize, 1);
+    // Stay within the tile budget: drop the prefetch ring first, then go down a level.
+    const count = (r: { x0: number; x1: number; y0: number; y1: number }) =>
+      (r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1);
+    let ring = 1;
+    let range = dziVisibleTiles(vpDzi, view, pageInDzi, level, d.tileSize, ring);
+    while (count(range) > TILE_BUDGET && (ring > 0 || level > 0)) {
+      if (ring > 0) ring = 0;
+      else level -= 1;
+      range = dziVisibleTiles(vpDzi, view, pageInDzi, level, d.tileSize, ring);
+    }
+    levelScale = 2 ** (L - level);
+    if (this.preview && levelScale >= previewScale) return; // the budget level is no sharper
     const inView = dziVisibleTiles(vpDzi, view, pageInDzi, level, d.tileSize, 0);
     for (let y = range.y0; y <= range.y1; y++)
       for (let x = range.x0; x <= range.x1; x++) {
@@ -178,6 +205,7 @@ export class ImageDrawer implements Drawer {
 
   dispose() {
     this.disposed = true;
+    if (this.frame) cancelAnimationFrame(this.frame);
   }
 }
 

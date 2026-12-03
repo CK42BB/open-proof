@@ -762,11 +762,25 @@ kbd {
 
 @media (max-width: 1100px) {
   .viewer-bar .hide-narrow {
-    display: none;
+    /* Hidden visually only: the text stays the button's accessible name. */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 @media (max-width: 760px) {
-  .hide-narrow,
+  .hide-narrow {
+    /* Hidden visually only: the text stays the button's accessible name. */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
   .bg-select,
   .shortcuts-btn,
   .zoom-step {

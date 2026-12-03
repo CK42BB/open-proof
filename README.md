@@ -14,7 +14,7 @@
   <a href="https://github.com/CK42BB/open-proof/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/CK42BB/open-proof/actions/workflows/ci.yml/badge.svg"></a>
 </p>
 
-> **Status: early preview (milestone M1).** Projects, uploads, the viewer, comments and versions work today. External reviewers, approvals and compare arrive in M2; video and audio in M3. See the [build plan](docs/PLAN.md) and [status](docs/STATUS.md).
+> **Status: early preview (milestone M2).** Projects, uploads, the viewer, comments, versions, external reviewers, approvals with a decision record, notifications and compare work today. Video and audio arrive in M3. See the [build plan](docs/PLAN.md) and [status](docs/STATUS.md).
 
 ---
 
@@ -25,7 +25,7 @@ Agencies, in-house creative teams and marketing departments send work out for re
 OpenProof is built to be:
 
 - **Complete for small teams.** No paid tier and no features held back.
-- **Easy for reviewers.** Click the artwork, write what should change. External reviewers (M2) won't need an account.
+- **Easy for reviewers.** Click the artwork, write what should change. Clients review from a link on their phone, without an account.
 - **Trustworthy as evidence.** Every version keeps its SHA-256, its uploader and its time, and every comment stays attached to the version it was made on.
 - **Trivial to operate.** SQLite and local disk by default. Postgres, S3 and SMTP are optional.
 - **Legally clean.** Original code, open formats, no bundled patent-encumbered codecs.
@@ -34,18 +34,22 @@ OpenProof is part of the Open Suite, a family of independent, self-hosted produc
 
 ## Features
 
-|                    |                                                                                                                                                                                                |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Projects**       | Projects per client or campaign, nested folders, members with manager, contributor or viewer roles, archive                                                                                    |
-| **Uploads**        | Button, drag-and-drop or paste; resumable uploads that survive dropped connections; files checked by their contents; identical uploads flagged                                                 |
-| **Formats**        | JPEG, PNG, WebP, GIF, TIFF (multi-page), AVIF, SVG, PDF and .ai files saved with PDF compatibility. Video, audio and layered files arrive in M3                                                |
-| **Viewer**         | Smooth zoom to 3,200% on 40-megapixel images (Deep Zoom tiles), vector PDF pages, page strip, minimap, neutral or checkerboard backgrounds, color and file information, focus mode             |
-| **Comments**       | Pins, rectangles, ellipses, arrows, freehand and PDF text highlights; replies, edits with history, resolve and reopen; internal-only comments; live updates for everyone in the project        |
-| **Versions**       | Upload the next version from the viewer. Open comments follow it to the same spot, flagged when the page changed shape; keep, resolve or leave each one                                        |
-| **Accessibility**  | Place comments with the keyboard alone, a full comment list mirroring the canvas, screen-reader announcements, shortcuts (`?`) that can be turned off, light and dark themes, works on a phone |
-| **Identity**       | Invites, OpenID Connect SSO (Microsoft Entra ID, Google Workspace, Okta, Keycloak, Authentik…), TOTP two-factor that admins can require, session management                                    |
-| **Admin & safety** | Admin console, audit log, strict CSP, every uploaded file prepared in a separate, resource-limited worker, rate limits, `oproof doctor` health checks                                          |
-| **API**            | REST API with an OpenAPI document, realtime WebSocket events, standard tus uploads for scripts and render farms                                                                                |
+|                      |                                                                                                                                                                                                                                             |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Projects**         | Projects per client or campaign, nested folders, members with manager, contributor or viewer roles, archive                                                                                                                                 |
+| **Uploads**          | Button, drag-and-drop or paste; resumable uploads that survive dropped connections; files checked by their contents; identical uploads flagged                                                                                              |
+| **Formats**          | JPEG, PNG, WebP, GIF, TIFF (multi-page), AVIF, SVG, PDF and .ai files saved with PDF compatibility. Video, audio and layered files arrive in M3                                                                                             |
+| **Viewer**           | Smooth zoom to 3,200% on 40-megapixel images (Deep Zoom tiles), vector PDF pages, page strip, minimap, neutral or checkerboard backgrounds, color and file information, focus mode                                                          |
+| **Comments**         | Pins, rectangles, ellipses, arrows, freehand and PDF text highlights; replies, edits with history, resolve and reopen; internal-only comments; live updates for everyone in the project                                                     |
+| **Review & approve** | Send for review to teammates or any email; guests review without an account; Approved / Approved with changes / Changes required, with a check before approving over open comments; an append-only decision record with each file's SHA-256 |
+| **Sharing**          | Share links for proofs and folders with comment, decide and download permissions, passwords and end dates, turned off instantly; guests never see internal comments                                                                         |
+| **Compare**          | Two versions side by side (zoom and pan together), as an overlay with opacity, or with a swipe divider                                                                                                                                      |
+| **Notifications**    | Bell, email (instant for review requests and mentions, digest for the rest, quiet hours), notifications on your devices, My reviews, OpenChat posts                                                                                         |
+| **Versions**         | Upload the next version from the viewer. Open comments follow it to the same spot, flagged when the page changed shape; keep, resolve or leave each one                                                                                     |
+| **Accessibility**    | Place comments with the keyboard alone, a full comment list mirroring the canvas, screen-reader announcements, shortcuts (`?`) that can be turned off, light and dark themes, works on a phone                                              |
+| **Identity**         | Invites, OpenID Connect SSO (Microsoft Entra ID, Google Workspace, Okta, Keycloak, Authentik…), TOTP two-factor that admins can require, session management                                                                                 |
+| **Admin & safety**   | Admin console, audit log, strict CSP, every uploaded file prepared in a separate, resource-limited worker, rate limits, `oproof doctor` health checks                                                                                       |
+| **API**              | REST API with an OpenAPI document, realtime WebSocket events, standard tus uploads for scripts and render farms                                                                                                                             |
 
 ## Screenshots
 

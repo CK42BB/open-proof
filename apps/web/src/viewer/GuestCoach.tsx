@@ -11,7 +11,7 @@ interface Step {
 }
 
 const STEPS: Step[] = [
-  { target: '.stage', text: () => t('Click anywhere on the design to leave a comment.') },
+  { target: '.stage', text: () => t('Tap or click anywhere on the design to leave a comment.') },
   {
     target: '.viewer-panel, .comments-toggle',
     text: () => t('Reply to comments here. Your team sees them right away.'),
@@ -31,6 +31,25 @@ export function GuestCoach({ onDone }: { onDone: () => void }) {
   const [i, setI] = useState(0);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const card = useRef<HTMLDivElement>(null);
+  // Focus returns where it was when the tips close.
+  const returnTo = useRef<HTMLElement | null>(document.activeElement as HTMLElement | null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const move = () => setTick((n) => n + 1);
+    window.addEventListener('resize', move);
+    window.addEventListener('scroll', move, true);
+    return () => {
+      window.removeEventListener('resize', move);
+      window.removeEventListener('scroll', move, true);
+    };
+  }, []);
+  const finish = () => {
+    const back = returnTo.current?.isConnected
+      ? returnTo.current
+      : document.querySelector<HTMLElement>('.stage');
+    onDone();
+    requestAnimationFrame(() => back?.focus());
+  };
   const step = steps?.[i];
 
   useLayoutEffect(() => {
@@ -46,15 +65,22 @@ export function GuestCoach({ onDone }: { onDone: () => void }) {
     );
     const left = Math.min(window.innerWidth - w - 12, Math.max(12, r.left + r.width / 2 - w / 2));
     setPos({ top, left });
-    card.current?.focus();
     return () => el.classList.remove('coach-target');
+  }, [step, tick]);
+  useEffect(() => {
+    card.current?.focus();
   }, [step]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onDone();
+    // Esc closes the tips, but not while another dialog (such as a sheet) is handling it.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('dialog[open]'))
+        return;
+      finish();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onDone]);
+  });
 
   useEffect(() => {
     if (steps && !step) onDone();
@@ -77,13 +103,13 @@ export function GuestCoach({ onDone }: { onDone: () => void }) {
           {t('Tip {n} of {total}', { n: i + 1, total: steps.length })}
         </span>
         <span className="grow" />
-        <button type="button" className="btn btn-sm" onClick={onDone}>
+        <button type="button" className="btn btn-sm" onClick={finish}>
           {t('Skip')}
         </button>
         <button
           type="button"
           className="btn btn-sm btn-primary"
-          onClick={() => (last ? onDone() : setI(i + 1))}
+          onClick={() => (last ? finish() : setI(i + 1))}
         >
           {last ? t('Got it') : t('Next')}
         </button>

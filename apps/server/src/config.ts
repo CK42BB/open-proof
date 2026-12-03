@@ -45,6 +45,10 @@ const ProductEnv = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   MAX_UPLOAD_MB: z.coerce.number().int().positive().default(5120),
   TRUST_PROXY: bool,
+  /** Host names that may resolve to private addresses for outbound posts (e.g. a local Chat). */
+  OUTBOUND_PRIVATE_HOSTS: list,
+  /** Web Push sends through browser vendors' push services: on only when an operator says so. */
+  WEB_PUSH: bool,
   WEB_DIR: opt,
   WEB_DIST: opt,
   /** Separate origin for user content (PRD §8.1). Required for HTML5 packages (F-10). */
@@ -108,6 +112,8 @@ export interface Config {
   logLevel: string;
   maxUploadMb: number;
   trustProxy: boolean;
+  outboundPrivateHosts: string[];
+  webPush: boolean;
   webDir: string | null;
   contentUrl: string | null;
   /** Finished files (originals and renditions) when S3 isn't configured. */
@@ -255,6 +261,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     logLevel: pe.LOG_LEVEL,
     maxUploadMb: pe.MAX_UPLOAD_MB,
     trustProxy: pe.TRUST_PROXY,
+    outboundPrivateHosts: pe.OUTBOUND_PRIVATE_HOSTS.map((h) => h.toLowerCase()),
+    webPush: pe.WEB_PUSH,
     webDir,
     contentUrl,
     filesDir: path.join(dataDir, 'files'),

@@ -95,7 +95,7 @@ test.describe.serial('review loop', () => {
     await expect(guest.locator('.stage')).toBeVisible();
     expect(guest.url()).not.toContain('#k=');
     // First-visit tips, anchored to the real controls.
-    const coach = guest.getByRole('dialog', { name: /Click anywhere on the design/ });
+    const coach = guest.getByRole('dialog', { name: /anywhere on the design/ });
     await expect(coach).toBeVisible();
     await shot(guest, '21-guest-coach');
     await coach.getByRole('button', { name: 'Next' }).click();

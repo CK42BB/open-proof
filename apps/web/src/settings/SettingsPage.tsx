@@ -229,6 +229,12 @@ function Notifications() {
           <h3 className="small">{t('Notifications on this device')}</h3>
           {push === null ? (
             <Spinner label={t('Checking this browser…')} />
+          ) : push === 'server_off' ? (
+            <p className="small muted">
+              {t(
+                'Notifications on devices aren’t turned on for this server. Your administrator can turn them on.',
+              )}
+            </p>
           ) : push === 'unsupported' ? (
             <p className="small muted">
               {t(

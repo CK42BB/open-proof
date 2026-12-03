@@ -2,7 +2,7 @@
 // The decision bar (PRD D-1, D-11, §10 "Guest decision: 1 click + confirm"): sticky under the
 // artwork for people asked to decide on the current version. Approving over open comments asks
 // first (Appendix B copy). After deciding it says what happens next.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Ban, CheckCircle2, CircleCheckBig, RotateCcw, ShieldCheck } from 'lucide-react';
 import type { Decision, DecisionRecord, ReviewState, Version } from '@opensuite/proof-shared';
 import { api, ApiError, errorMessage } from '../lib/api';
@@ -75,6 +75,15 @@ export function DecisionBar({
   const [error, setError] = useState<string | null>(null);
   const [changing, setChanging] = useState(false);
   const mine = review.me.decision;
+  // Where focus goes after the bar changes shape (the button that was used disappears).
+  const [focusTo, setFocusTo] = useState<'decided' | 'buttons' | null>(null);
+  const decidedRef = useRef<HTMLElement>(null);
+  const buttonsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusTo === 'decided') decidedRef.current?.focus();
+    if (focusTo === 'buttons') buttonsRef.current?.querySelector('button')?.focus();
+    if (focusTo) setFocusTo(null);
+  }, [focusTo, mine, changing]);
 
   const send = async (decision: Decision, confirmOpenComments?: number) => {
     setBusy(true);
@@ -114,7 +123,12 @@ export function DecisionBar({
 
   if (mine && !changing)
     return (
-      <section className="decision-bar decided" aria-label={t('Your decision')}>
+      <section
+        ref={decidedRef}
+        tabIndex={-1}
+        className="decision-bar decided"
+        aria-label={t('Your decision')}
+      >
         <ShieldCheck size={18} strokeWidth={1.75} aria-hidden="true" />
         <p className="grow">
           <strong>
@@ -126,7 +140,14 @@ export function DecisionBar({
           <span className="muted">{nextStepText(review, meKey)}</span>
         </p>
         {!blocker && (
-          <button type="button" className="btn btn-sm" onClick={() => setChanging(true)}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              setChanging(true);
+              setFocusTo('buttons');
+            }}
+          >
             {t('Change decision')}
           </button>
         )}
@@ -158,7 +179,12 @@ export function DecisionBar({
         </div>
       ) : (
         <>
-          <div className="decision-buttons" role="group" aria-label={t('Decisions')}>
+          <div
+            ref={buttonsRef}
+            className="decision-buttons"
+            role="group"
+            aria-label={t('Decisions')}
+          >
             {ORDER.map((d) => {
               const Icon = DECISION_ICONS[d];
               return (
@@ -191,7 +217,14 @@ export function DecisionBar({
             </button>
           )}
           {changing && (
-            <button type="button" className="link-btn small" onClick={() => setChanging(false)}>
+            <button
+              type="button"
+              className="link-btn small"
+              onClick={() => {
+                setChanging(false);
+                setFocusTo('decided');
+              }}
+            >
               {t('Keep my decision')}
             </button>
           )}

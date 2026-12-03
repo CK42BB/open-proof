@@ -5,6 +5,7 @@
 import { product } from '@opensuite/brand';
 import type { Ctx } from '../../context.js';
 import { decryptAtRest } from '../../lib/crypto.js';
+import { safePostJson } from '../../lib/safe-fetch.js';
 
 export async function postToChat(ctx: Ctx, projectId: string, text: string) {
   const p = await ctx.db
@@ -19,14 +20,16 @@ export async function postToChat(ctx: Ctx, projectId: string, text: string) {
     return;
   }
   ctx.tasks.run('chat-post', async () => {
-    // Admin-configured endpoint (often on the same private network): no redirects, 5 s limit.
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'user-agent': `${product.name}/1.0` },
-      body: JSON.stringify({ text, username: product.name }),
-      redirect: 'error',
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!res.ok) ctx.log.warn({ status: res.status, projectId }, 'Chat webhook post was refused');
+    // Admin-configured endpoint, through the SSRF guard (private addresses only for hosts the
+    // operator listed in OPROOF_OUTBOUND_PRIVATE_HOSTS). No redirects, 5 s limit.
+    const status = await safePostJson(
+      url,
+      { text, username: product.name },
+      {
+        allowPrivateHosts: ctx.config.outboundPrivateHosts,
+        userAgent: `${product.name}/1.0`,
+      },
+    );
+    if (status >= 400) ctx.log.warn({ status, projectId }, 'Chat webhook post was refused');
   });
 }

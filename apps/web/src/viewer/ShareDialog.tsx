@@ -7,7 +7,7 @@ import type { ShareLink } from '@opensuite/proof-shared';
 import { api, errorMessage } from '../lib/api';
 import { plural, t } from '../lib/i18n';
 import { toast, toastError } from '../lib/store';
-import { Alert, Modal, Spinner, Switch } from '../components/ui';
+import { Alert, ConfirmDialog, Modal, Spinner, Switch } from '../components/ui';
 
 export function ShareDialog({
   proofId,
@@ -31,6 +31,7 @@ export function ShareDialog({
   const [password, setPassword] = useState('');
   const [expires, setExpires] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [confirmOff, setConfirmOff] = useState<ShareLink | null>(null);
 
   const load = () =>
     api
@@ -163,14 +164,14 @@ export function ShareDialog({
                     </span>
                   )}
                   <span className="tag">
-                    {[
-                      t('View'),
-                      l.canComment ? t('comment') : null,
-                      l.canDecide ? t('decide') : null,
-                      l.canDownload ? t('download') : null,
-                    ]
-                      .filter(Boolean)
-                      .join(', ')}
+                    {new Intl.ListFormat(navigator.language, { type: 'conjunction' }).format(
+                      [
+                        t('View'),
+                        l.canComment ? t('comment') : null,
+                        l.canDecide ? t('decide') : null,
+                        l.canDownload ? t('download') : null,
+                      ].filter((x): x is string => !!x),
+                    )}
                   </span>
                   {!active(l) && (
                     <span className="tag">{l.revokedAt ? t('Turned off') : t('Expired')}</span>
@@ -192,7 +193,7 @@ export function ShareDialog({
                     </button>
                   )}
                   {active(l) && (
-                    <button type="button" className="btn btn-sm" onClick={() => void revoke(l)}>
+                    <button type="button" className="btn btn-sm" onClick={() => setConfirmOff(l)}>
                       {t('Turn off')}
                     </button>
                   )}
@@ -202,6 +203,22 @@ export function ShareDialog({
           </ul>
         )}
       </div>
+      {confirmOff && (
+        <ConfirmDialog
+          title={t('Turn off {name}?', { name: confirmOff.label || t('this link') })}
+          confirmLabel={t('Turn off')}
+          onCancel={() => setConfirmOff(null)}
+          onConfirm={() => {
+            const l = confirmOff;
+            setConfirmOff(null);
+            void revoke(l);
+          }}
+        >
+          {t(
+            'Anyone using it loses access right away, even with the proof open. This can’t be undone; you can create a new link.',
+          )}
+        </ConfirmDialog>
+      )}
     </Modal>
   );
 }

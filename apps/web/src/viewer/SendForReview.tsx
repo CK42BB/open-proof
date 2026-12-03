@@ -7,7 +7,7 @@ import { Copy, X } from 'lucide-react';
 import { ruleLabel, type ReviewState, type Rule } from '@opensuite/proof-shared';
 import { api, errorMessage } from '../lib/api';
 import { useDirectory } from '../lib/directory';
-import { t } from '../lib/i18n';
+import { plural, t } from '../lib/i18n';
 import { useReview } from '../lib/review';
 import { toast, useStore } from '../lib/store';
 import { Alert, Modal } from '../components/ui';
@@ -58,6 +58,13 @@ export function SendForReview({
       .filter((u) => u.displayName.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
       .slice(0, 6);
   }, [query, users, picks, me?.id]);
+
+  const [active, setActive] = useState(0);
+  const choose = (u: { id: string; displayName: string }) => {
+    setPicks([...picks, { key: u.id, userId: u.id, label: u.displayName, decides: false }]);
+    setQuery('');
+    setActive(0);
+  };
 
   const addEmail = () => {
     const e = query.trim().toLowerCase();
@@ -211,28 +218,35 @@ export function SendForReview({
           <input
             id="reviewer-input"
             role="combobox"
+            aria-autocomplete="list"
             aria-expanded={matches.length > 0}
-            aria-controls="reviewer-options"
+            aria-controls={matches.length ? 'reviewer-options' : undefined}
+            aria-activedescendant={matches.length ? `reviewer-opt-${active}` : undefined}
             aria-describedby="reviewer-hint"
             autoComplete="off"
             value={query}
             placeholder={t('Name or email')}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActive(0);
+            }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ',') {
+              if (e.key === 'ArrowDown' && matches.length) {
                 e.preventDefault();
-                if (matches[0] && !EMAIL.test(query.trim())) {
-                  setPicks([
-                    ...picks,
-                    {
-                      key: matches[0].id,
-                      userId: matches[0].id,
-                      label: matches[0].displayName,
-                      decides: false,
-                    },
-                  ]);
-                  setQuery('');
-                } else addEmail();
+                setActive((active + 1) % matches.length);
+              } else if (e.key === 'ArrowUp' && matches.length) {
+                e.preventDefault();
+                setActive((active - 1 + matches.length) % matches.length);
+              } else if (e.key === 'Escape' && query) {
+                // Clear the suggestions, not the whole sheet.
+                e.preventDefault();
+                e.stopPropagation();
+                setQuery('');
+              } else if (e.key === 'Enter' || e.key === ',') {
+                e.preventDefault();
+                const pick = matches[active];
+                if (pick && !EMAIL.test(query.trim())) choose(pick);
+                else addEmail();
               }
             }}
             onBlur={() => EMAIL.test(query.trim()) && addEmail()}
@@ -242,21 +256,28 @@ export function SendForReview({
               'Pick people from your team, or type any email. People without an account review as guests.',
             )}
           </div>
+          <div className="sr-only" aria-live="polite">
+            {query.trim() && !EMAIL.test(query.trim())
+              ? plural(matches.length, '{n} person matches', '{n} people match')
+              : ''}
+          </div>
           {matches.length > 0 && (
-            <ul id="reviewer-options" role="listbox" className="options">
-              {matches.map((u) => (
+            <ul
+              id="reviewer-options"
+              role="listbox"
+              className="options"
+              aria-label={t('Matching people')}
+            >
+              {matches.map((u, i) => (
                 <li
                   key={u.id}
+                  id={`reviewer-opt-${i}`}
                   role="option"
-                  aria-selected={false}
-                  tabIndex={-1}
+                  aria-selected={i === active}
+                  className={i === active ? 'active' : ''}
                   onMouseDown={(e) => {
                     e.preventDefault();
-                    setPicks([
-                      ...picks,
-                      { key: u.id, userId: u.id, label: u.displayName, decides: false },
-                    ]);
-                    setQuery('');
+                    choose(u);
                   }}
                 >
                   {u.displayName} <span className="muted small">{u.email}</span>

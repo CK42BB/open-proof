@@ -10,9 +10,10 @@ import { fullTime, relativeTime } from '../lib/format';
 import { plural, t } from '../lib/i18n';
 import { useReview } from '../lib/review';
 import { toast, toastError } from '../lib/store';
-import { Avatar, EmptyState, Modal, Spinner } from '../components/ui';
+import { Avatar, ConfirmDialog, EmptyState, Modal, Spinner } from '../components/ui';
 import { StatusChip } from '../components/StatusChip';
 import { DECISION_ICONS, DECISION_LABELS } from './DecisionBar';
+import { GuestIdentity } from './GuestIdentity';
 import { SendForReview } from './SendForReview';
 import { ShareDialog } from './ShareDialog';
 
@@ -28,6 +29,7 @@ export function ReviewPanel({ internal }: { internal: boolean }) {
   const decisions = useReview((s) => s.decisions);
   const [sheet, setSheet] = useState<'send' | 'add' | 'share' | 'unlock' | null>(null);
   const [loadingRecord, setLoadingRecord] = useState(true);
+  const [confirmRemove, setConfirmRemove] = useState<Participant | null>(null);
 
   useEffect(() => {
     setLoadingRecord(true);
@@ -47,6 +49,8 @@ export function ReviewPanel({ internal }: { internal: boolean }) {
       await api.del(`/proofs/${proof.id}/participants/${p.person.type}/${p.person.id}`);
       await useReview.getState().loadReview();
       toast(t('{name} was removed from the review', { name: p.person.name }));
+      // The row is gone: keep keyboard focus in the list.
+      document.getElementById('reviewers-heading')?.focus();
     } catch (err) {
       toastError(err);
     }
@@ -65,6 +69,7 @@ export function ReviewPanel({ internal }: { internal: boolean }) {
 
   return (
     <section className="review-panel stack">
+      {!internal && <GuestIdentity proofId={proof.id} />}
       <div className="review-summary stack-tight">
         <div className="row wrap">
           <StatusChip status={review.status} />
@@ -128,7 +133,9 @@ export function ReviewPanel({ internal }: { internal: boolean }) {
       )}
 
       <div className="stack-tight">
-        <h3 className="panel-heading">{t('Reviewers')}</h3>
+        <h2 id="reviewers-heading" className="panel-heading" tabIndex={-1}>
+          {t('Reviewers')}
+        </h2>
         {review.participants.length === 0 ? (
           <EmptyState title={manage ? t('Nobody is reviewing this yet') : t('No reviewers yet')}>
             {manage
@@ -200,7 +207,7 @@ export function ReviewPanel({ internal }: { internal: boolean }) {
                         type="button"
                         className="icon-btn"
                         aria-label={t('Remove {name} from the review', { name: p.person.name })}
-                        onClick={() => void remove(p)}
+                        onClick={() => setConfirmRemove(p)}
                       >
                         <X size={16} strokeWidth={1.75} />
                       </button>
@@ -225,6 +232,22 @@ export function ReviewPanel({ internal }: { internal: boolean }) {
       )}
       {sheet === 'share' && <ShareDialog proofId={proof.id} onClose={() => setSheet(null)} />}
       {sheet === 'unlock' && <UnlockDialog proofId={proof.id} onClose={() => setSheet(null)} />}
+      {confirmRemove && (
+        <ConfirmDialog
+          title={t('Remove {name} from the review?', { name: confirmRemove.person.name })}
+          confirmLabel={t('Remove')}
+          onCancel={() => setConfirmRemove(null)}
+          onConfirm={() => {
+            const p = confirmRemove;
+            setConfirmRemove(null);
+            void remove(p);
+          }}
+        >
+          {confirmRemove.person.type === 'guest'
+            ? t('They lose access to this proof right away. Their comments and decisions stay.')
+            : t('They won’t be asked to decide any more. Their comments and decisions stay.')}
+        </ConfirmDialog>
+      )}
     </section>
   );
 }
@@ -240,7 +263,7 @@ function DecisionRecordList({
 }) {
   return (
     <div className="stack-tight">
-      <h3 className="panel-heading">{internal ? t('Decision record') : t('Your decisions')}</h3>
+      <h2 className="panel-heading">{internal ? t('Decision record') : t('Your decisions')}</h2>
       <p className="small muted">
         {t('Every decision is kept with the exact file it was made on (its SHA-256 fingerprint).')}
       </p>
@@ -364,7 +387,11 @@ function UnlockDialog({ proofId, onClose }: { proofId: string; onClose: () => vo
           maxLength={500}
         />
       </label>
-      {error && <p className="field-error">{error}</p>}
+      {error && (
+        <p className="field-error" role="alert">
+          {error}
+        </p>
+      )}
     </Modal>
   );
 }

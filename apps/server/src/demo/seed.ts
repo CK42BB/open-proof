@@ -264,6 +264,27 @@ export async function seedDemo(built: BuiltApp, opts: { password: string }) {
   await reply('demo', placed(headline.id).id, 'Much better.');
   await S('ines').patch(`/threads/${placed(date.id).id}`, { status: 'resolved' });
 
+  // The poster is out for review: Ines (internal) and the client's marketing lead (a guest
+  // who decides). Ines has approved with changes; the client hasn't decided yet.
+  await S('demo').post(`/proofs/${posterV1.proofId}/review`, {
+    reviewers: [
+      { userId: ids.ines },
+      { email: 'rosa@tidewell.example', name: 'Rosa Alvarez', role: 'decision_maker' },
+    ],
+    rule: 'all',
+    dueAt: new Date(Date.now() + 3 * 86_400_000).toISOString(),
+    message: 'v2: heavier headline and a warmer cup. Please decide by Friday.',
+  });
+  const review = await S('ines').get<{ openThreadCount: number }>(
+    `/proofs/${posterV1.proofId}/review`,
+  );
+  await S('ines').post(`/proofs/${posterV1.proofId}/decisions`, {
+    versionId: posterV2.versionId,
+    decision: 'approved_with_changes',
+    note: 'Fine once the cup color is settled.',
+    confirmOpenComments: review.openThreadCount,
+  });
+
   return {
     email: DEMO_EMAIL,
     password: opts.password,

@@ -26,10 +26,10 @@ import { ImageDrawer, PdfDrawer, type Drawer } from './renderers';
 import './viewer.css';
 import './compare.css';
 
-const MODE_LABELS: Record<CompareMode, string> = {
-  side: 'Side by side',
-  overlay: 'Overlay',
-  swipe: 'Swipe',
+const MODE_LABELS: Record<CompareMode, () => string> = {
+  side: () => t('Side by side'),
+  overlay: () => t('Overlay'),
+  swipe: () => t('Swipe'),
 };
 
 /** One canvas drawing one page of one version at a given viewport. */
@@ -134,9 +134,10 @@ function Surface({
       ref={el}
       className={`compare-surface bg-${background()}`}
       tabIndex={0}
-      role="img"
+      role="group"
       aria-label={label}
       aria-roledescription={t('Zoomable image')}
+      aria-describedby="compare-keys"
       onPointerDown={(e) => {
         if ((e.target as HTMLElement).closest('.swipe-handle')) return;
         drag.current = { x: e.clientX, y: e.clientY };
@@ -281,7 +282,9 @@ export function CompareView() {
   }, [a?.id, b?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fit A whenever what's shown or the view changes shape.
-  const fitKey = `${a?.id}:${b?.id}:${pages.a}:${pages.b}:${mode}`;
+  // The pane's size is part of the key: switching side by side ↔ overlay/swipe changes it after
+  // the mode does, and fitting to the old half-width pane left the image off to one side.
+  const fitKey = `${a?.id}:${b?.id}:${pages.a}:${pages.b}:${mode}:${viewA?.w}x${viewA?.h}`;
   const fitted = useRef('');
   useEffect(() => {
     if (!pageA || !viewA || viewA.w === 0) return;
@@ -402,7 +405,7 @@ export function CompareView() {
                     checked={mode === m}
                     onChange={() => changeMode(m)}
                   />
-                  {t(MODE_LABELS[m])}
+                  {MODE_LABELS[m]()}
                 </label>
               ))}
             </fieldset>
@@ -622,6 +625,9 @@ export function CompareView() {
           </div>
         )}
       </div>
+      <p id="compare-keys" className="sr-only">
+        {t('Arrow keys move the image, + and − zoom, and 0 fits it to the screen.')}
+      </p>
       <div className="sr-only" aria-live="polite">
         {announcement}
       </div>

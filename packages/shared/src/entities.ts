@@ -120,8 +120,8 @@ export interface ServerInfo {
   maxUploadMb: number;
   /** Outgoing email is configured (sign-in links and codes can be sent). */
   email: boolean;
-  /** Public key for Web Push subscriptions. */
-  vapidPublicKey: string;
+  /** Public key for Web Push subscriptions; null when the operator hasn't turned push on. */
+  vapidPublicKey: string | null;
   privacyNoticeUrl: string;
 }
 

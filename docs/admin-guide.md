@@ -6,26 +6,29 @@ This page covers configuring, securing and maintaining an OpenProof instance.
 
 OpenProof is configured with environment variables, validated at startup. A wrong value stops the server with a message naming the variable and an example. Product variables use the `OPROOF_` prefix; variables shared by every Open Suite product are unprefixed.
 
-| Variable                    | Default                                          | Purpose                                                                                        |
-| --------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| `OPROOF_PUBLIC_URL`         | `http://localhost:8081` (required in production) | The URL people use. Links in emails and SSO redirects use it.                                  |
-| `OPROOF_DATA_DIR`           | `./data` (`/data` in the image)                  | Database (SQLite), files, generated secret.                                                    |
-| `OPROOF_SECRET`             | generated, stored as `secret.key`                | Signs sessions. If you set it, use 32+ characters and never change it.                         |
-| `OPROOF_SOURCE_URL`         | this repository                                  | The About link (AGPL §13). Point it at your fork if you change the code.                       |
-| `OPROOF_LOG_LEVEL`          | `info`                                           | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`.                                  |
-| `OPROOF_MAX_UPLOAD_MB`      | `5120`                                           | Largest upload. Admins can lower it in the console, not raise it.                              |
-| `OPROOF_TRUST_PROXY`        | `false`                                          | Set `true` behind Caddy or nginx so client IPs (rate limits, audit log) are correct.           |
-| `OPROOF_CONTENT_URL`        | unset                                            | A second origin for user content such as HTML5 banners. Must differ from the public URL.       |
-| `OPROOF_RENDER_CONCURRENCY` | CPU cores − 1 (at least 1)                       | How many files are prepared at once.                                                           |
-| `OPROOF_RENDER_TIMEOUT_S`   | `120`                                            | Wall-clock limit for preparing one file.                                                       |
-| `OPROOF_RENDER_MEMORY_MB`   | `1024`                                           | Memory limit for one preparation worker.                                                       |
-| `OPROOF_MAX_INPUT_MP`       | `268`                                            | Largest image, in megapixels, that will be prepared.                                           |
-| `OPROOF_MAX_PDF_PAGES`      | `500`                                            | Pages prepared per PDF. Longer documents show a note that only the first pages are ready.      |
-| `PORT`, `HOST`              | `8081`, `0.0.0.0`                                | Listen address.                                                                                |
-| `DATABASE_URL`              | SQLite in the data dir                           | `postgres://user:pass@host:5432/db` switches to PostgreSQL.                                    |
-| `S3_*`                      | unset (local disk)                               | Any S3-compatible store: `S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`, keys, `S3_FORCE_PATH_STYLE`. |
-| `SMTP_URL`, `SMTP_FROM`     | unset                                            | Email for reviewer invitations and notifications (from M2).                                    |
-| `OIDC_*`                    | unset                                            | Single sign-on; see below.                                                                     |
+| Variable                                                 | Default                                          | Purpose                                                                                            |
+| -------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `OPROOF_PUBLIC_URL`                                      | `http://localhost:8081` (required in production) | The URL people use. Links in emails and SSO redirects use it.                                      |
+| `OPROOF_DATA_DIR`                                        | `./data` (`/data` in the image)                  | Database (SQLite), files, generated secret.                                                        |
+| `OPROOF_SECRET`                                          | generated, stored as `secret.key`                | Signs sessions. If you set it, use 32+ characters and never change it.                             |
+| `OPROOF_SOURCE_URL`                                      | this repository                                  | The About link (AGPL §13). Point it at your fork if you change the code.                           |
+| `OPROOF_LOG_LEVEL`                                       | `info`                                           | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`.                                      |
+| `OPROOF_MAX_UPLOAD_MB`                                   | `5120`                                           | Largest upload. Admins can lower it in the console, not raise it.                                  |
+| `OPROOF_TRUST_PROXY`                                     | `false`                                          | Set `true` behind Caddy or nginx so client IPs (rate limits, audit log) are correct.               |
+| `OPROOF_CONTENT_URL`                                     | unset                                            | A second origin for user content such as HTML5 banners. Must differ from the public URL.           |
+| `OPROOF_RENDER_CONCURRENCY`                              | CPU cores − 1 (at least 1)                       | How many files are prepared at once.                                                               |
+| `OPROOF_RENDER_TIMEOUT_S`                                | `120`                                            | Wall-clock limit for preparing one file.                                                           |
+| `OPROOF_RENDER_MEMORY_MB`                                | `1024`                                           | Memory limit for one preparation worker.                                                           |
+| `OPROOF_MAX_INPUT_MP`                                    | `268`                                            | Largest image, in megapixels, that will be prepared.                                               |
+| `OPROOF_MAX_PDF_PAGES`                                   | `500`                                            | Pages prepared per PDF. Longer documents show a note that only the first pages are ready.          |
+| `PORT`, `HOST`                                           | `8081`, `0.0.0.0`                                | Listen address.                                                                                    |
+| `DATABASE_URL`                                           | SQLite in the data dir                           | `postgres://user:pass@host:5432/db` switches to PostgreSQL.                                        |
+| `S3_*`                                                   | unset (local disk)                               | Any S3-compatible store: `S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`, keys, `S3_FORCE_PATH_STYLE`.     |
+| `SMTP_URL`, `SMTP_FROM`                                  | unset                                            | Email for review invitations, codes and notifications. Strongly recommended; see below.            |
+| `OPROOF_WEB_PUSH`                                        | `false`                                          | Lets people turn on notifications on their devices (sends through browser vendors' push services). |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | generated, stored as `vapid.json`                | Web Push keys. Set them only to share keys across reinstalls.                                      |
+| `OPROOF_OUTBOUND_PRIVATE_HOSTS`                          | unset                                            | Host names allowed to resolve to private addresses for outbound posts, e.g. `chat.internal`.       |
+| `OIDC_*`                                                 | unset                                            | Single sign-on; see below.                                                                         |
 
 `deploy/compose/.env.example` lists every variable with comments.
 
@@ -45,7 +48,41 @@ People are matched by their provider subject after the first sign-in, and by ver
 - **Require two-factor sign-in:** everyone must set up an authenticator app before they can do anything else. The server enforces this, not only the web app.
 - **Allowed email domains:** limit who can use open invite links.
 - **Rate limits:** sign-in, registration and 2FA attempts are limited per IP address (10 per 5 minutes). Set `OPROOF_TRUST_PROXY=true` behind a proxy so limits apply to real client addresses.
-- **Audit log:** sign-ins (including failures), role changes, deactivations, invites and settings changes. Administration → Audit log.
+- **Audit log:** sign-ins (including failures), role changes, deactivations, invites and settings changes, guest sign-ins, share links created and turned off, original downloads, locks and unlocks, and Chat connections. Administration → Audit log.
+- **Decision guard:** approving over open comments asks for confirmation by default (`confirmOpenComments` in the organization settings).
+
+## Email
+
+Set `SMTP_URL` (for example `smtps://user:pass@smtp.example.com:465`) and `SMTP_FROM` (`Proofs <proofs@example.com>`). With email:
+
+- review invitations reach guests with a single-use sign-in link (valid 7 days);
+- share-link visitors confirm their email with a 6-digit code before they comment or decide;
+- people get review requests and mentions at once and everything else as a digest (each person chooses the delay and quiet hours).
+
+**Without email**, staff get a link to send each guest by hand. Those guests can view and comment, but their email isn't confirmed, so they can't decide; share-link visitors can only view. Configure email before inviting clients.
+
+For local trials, `SMTP_URL=outbox:` writes messages to `<data>/outbox.jsonl` instead of sending them. The server refuses it in production.
+
+## Guests and share links
+
+Guests are external reviewers without an account ([ADR 0010](adr/0010-external-reviewer-identity.md)). They don't count as users, can't sign in to the app, and see only the proofs they were invited to (or that a share link covers), only comments meant for everyone, and only people who aren't hidden from guests.
+
+- **Sign-in links** are single use, stored as hashes, and carried in the URL fragment so they never reach server or proxy logs. A guest session lasts 30 days from last use, 90 days at most.
+- **Before deciding**, a guest whose confirmation is more than 24 hours old gets a fresh 6-digit code by email. Codes expire after 15 minutes and allow 5 tries.
+- **Share links** are stored hashed (and encrypted with the instance secret, so managers can copy them again). Turning a link off, or removing a guest from a review, ends access immediately, including open connections.
+- **Rate limits:** sign-in links 10 per minute per IP; codes 5 per hour per email and 30 per hour per IP; share-link passwords 10 per 15 minutes per link and IP. File requests (previews, tiles, originals) aren't counted against the general per-IP limit, because a zoom session loads hundreds of tiles.
+- **Privacy:** for guests we store email, name, when the email was confirmed, sessions (IP address and browser, deleted after 30 days) and their comments and decisions. Set a privacy notice link in Administration → Organization (`privacyNoticeUrl`); it's shown on the guest pages.
+- **Decision records** keep a snapshot of the name and email at decision time, the IP address and browser, and the SHA-256 of the file. They are never edited.
+
+## OpenChat
+
+Org admins can connect a project to an OpenChat channel: in OpenChat, create an incoming webhook for the channel; in OpenProof, open the project's settings and paste the URL under **Post to OpenChat**. Review requests, changes required and approvals are posted there with a link back to the proof (people still need access in OpenProof to open it). The URL is stored encrypted. Nothing is sent unless an admin connects a project.
+
+Posts go through an SSRF guard: no redirects, a 5-second limit, and no private, loopback or link-local addresses (such as cloud metadata at 169.254.169.254). If your Chat runs on the same private network, list its host name in `OPROOF_OUTBOUND_PRIVATE_HOSTS` (for example `chat.internal` or `ochat`).
+
+## Web Push
+
+Off by default, because browsers deliver push notifications through their vendor's service (Google, Mozilla, Apple). Set `OPROOF_WEB_PUSH=true` to let internal people turn on notifications on their devices in **Your account → Notifications**. The server generates its keys on first start (`<data>/vapid.json`). Guests get email only.
 
 ## People
 

@@ -10,6 +10,7 @@ import {
 } from '@opensuite/proof-shared';
 import { z } from 'zod';
 import type { Ctx } from '../../context.js';
+import { HttpError } from '../../lib/errors.js';
 import { ulid } from '../../lib/ids.js';
 import { route } from '../../lib/route.js';
 import { nowIso } from '../../lib/time.js';
@@ -77,6 +78,12 @@ export function notificationRoutes(app: FastifyInstance, ctx: Ctx) {
     tags: ['notifications'],
     body: PushSubscriptionInput,
     handler: async ({ user, body }) => {
+      if (!ctx.config.webPush)
+        throw new HttpError(
+          409,
+          'push_off',
+          'Notifications on devices aren’t turned on for this server',
+        );
       await ctx.db
         .insertInto('push_subscriptions')
         .values({
