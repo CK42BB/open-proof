@@ -2,7 +2,7 @@
 // The review loop end to end over the public API (M2): send for review, guest sign-in links,
 // share links, decisions with the open-comments guard and the append-only record, stage rules,
 // new versions, notifications, My reviews, mentions, locks, Chat posts and guest realtime.
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -640,9 +640,9 @@ describe('decisions are append-only', () => {
     const root = path.resolve(__dirname, '..');
     const hits: string[] = [];
     const walk = (d: string) => {
-      for (const f of readdirSync(d)) {
-        const p = path.join(d, f);
-        if (statSync(p).isDirectory()) walk(p);
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) walk(p);
         else if (p.endsWith('.ts') && !p.endsWith('.test.ts')) {
           const src = readFileSync(p, 'utf8');
           const n = src.split("updateTable('decisions')").length - 1;
