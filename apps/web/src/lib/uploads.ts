@@ -7,6 +7,7 @@ import { Upload, type DetailedError } from 'tus-js-client';
 import { product } from '@opensuite/brand';
 import type { UploadStatus } from '@opensuite/proof-shared';
 import { api } from './api';
+import { deriveAfterUpload } from './media/derive';
 import { t } from './i18n';
 import { toast } from './store';
 
@@ -34,7 +35,9 @@ interface UploadsState {
 }
 
 /** Accepted extensions; the server checks the actual bytes again. */
-export const ACCEPT = '.jpg,.jpeg,.png,.webp,.gif,.tif,.tiff,.avif,.svg,.pdf,.ai';
+export const ACCEPT =
+  '.jpg,.jpeg,.png,.webp,.gif,.tif,.tiff,.avif,.svg,.pdf,.ai,.psd,.psb,' +
+  '.mp4,.m4v,.mov,.webm,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.flac';
 
 const CHUNK = 64 * 1024 * 1024;
 const live = new Map<number, Upload>();
@@ -101,6 +104,12 @@ export const useUploads = create<UploadsState>((set, get) => {
                 n: result.duplicateOf,
               }),
             );
+          // Video and audio: this browser prepares the previews (ADR 0008).
+          if (
+            result.versionId &&
+            /\.(mp4|m4v|mov|webm|mp3|m4a|aac|wav|ogg|oga|opus|flac)$/i.test(file.name)
+          )
+            void deriveAfterUpload(result.versionId);
           const item = get().items.find((i) => i.key === key);
           if (item) for (const fn of finished) fn(item);
         } catch {

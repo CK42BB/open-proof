@@ -15,6 +15,7 @@
     "@opensuite/brand": "workspace:*",
     "@opensuite/proof-shared": "workspace:*",
     "lucide-react": "^1.79.0",
+    "mp4box": "^2.6.0",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

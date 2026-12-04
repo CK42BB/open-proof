@@ -8,8 +8,8 @@ Every Claude Code session reads this first and updates it last. Newest entries a
 | ------ | --------- | ------------------------------------ |
 | Proof  | M0        | done (CI green)                      |
 | Proof  | M1        | done (CI green, merged 2026-12-03)   |
-| Proof  | M2        | done locally; PR open, CI to confirm |
-| Proof  | M3        | not started                          |
+| Proof  | M2        | done (CI green, merged 2026-12-04)   |
+| Proof  | M3        | done locally; PR open, CI to confirm |
 
 ## Decisions needed from the owner
 
@@ -21,6 +21,8 @@ Every Claude Code session reads this first and updates it last. Newest entries a
 - [ ] **Brand corpus edits made in this copy** (corpus 0.1.0 → 0.1.1): added `products.*.sourceUrl`, added this repo's paths to `legal.nominativeAllowlistPaths`, added `legal.thirdPartyMarks_list` (used by `brand:check`). Merge into the canonical corpus or revert.
 - [ ] **Sample project** (setup wizard opt-in, stored since M0): seeding it is scheduled with onboarding polish in M6. Say if you want it sooner.
 - [ ] **ADR 0012 (review-loop policies), proposed in M2.** Nine choices the PRD doesn't settle, all implemented and easy to change. The two with most effect: a new version reopens an approved review, and guests whose links were copied by staff (no email configured) must confirm their email by code before deciding. Also: Web Push is off until the operator sets `OPROOF_WEB_PUSH=true`, and the OpenChat webhook refuses private addresses unless the operator lists the host.
+- [ ] **ADR 0013 (media review policies), proposed in M3.** Twelve choices the PRD and the codec ADR don't settle, all implemented and easy to change. The ones with most effect: anyone who can see a video can play it (and so capture it) even with downloads off; any teammate's browser may prepare previews (session, not a separate token); J/K/L are the transport on video, so comment navigation there is `[` / `]`.
+- [ ] **Third-party name in an error message.** The PSD fix instruction says "In Photoshop, turn on Maximize Compatibility" (the brand corpus §2 example, word for word), but `apps/web/src/lib/renderErrors.ts` isn't on the nominative allowlist (§6). It carries a `brand-check-ignore`. Proposed corpus change at the next suite sync: allow error-message fix instructions that name the authoring app, or add the path to the allowlist.
 - [ ] **"magic" is a banned word**, but the PRD calls guest sign-in links "magic links". The UI will say "sign-in link"; confirm.
 
 ## Upstream to Chat
@@ -39,6 +41,19 @@ Fixes or gaps found while porting Chat code. Each is a candidate PR to `CK42BB/o
 - Check Chat's `.dockerignore` for `local.env`: Proof's didn't exclude it, so a local `docker build` would have copied the GitHub token into the build stage (CI builds from a clean checkout and were never affected). Fixed here.
 
 ## Log
+
+### 2026-12-04: M3 media
+
+- **Done:**
+  - **Video and audio** (MP4, MOV, M4V, WebM; MP3, M4A, AAC, WAV, OGG, Opus, FLAC) under ADR 0008: the server only sniffs; a new version waits in `needs_client` and the uploader's browser (or the first teammate to open it) reads the container (mp4box.js for MP4/MOV incl. the QuickTime timecode track's drop-frame flag and start; Matroska `DefaultDuration` for WebM; measured otherwise), makes a poster, 10 × 10 scrub sheets (WebP, or JPEG from Safari) and audio peaks, and sends them to `PUT/POST /versions/:id/derivatives`, which checks them against shared plans without decoding. A browser that can't decode the file reports the codec (`codec_unsupported_in_browser`). `GET /versions/:id/play` streams the original inline with ranges.
+  - **Optional ffmpeg** (`OPROOF_FFMPEG_PATH`, admin-supplied, never in the image): ffprobe metadata, poster, sprites, peaks and VP9/Opus WebM proxies for codecs browsers can't play (or always, with `OPROOF_ALWAYS_PROXY`), inside the isolated worker.
+  - **PSD/PSB** through ag-psd's composite into the image pipeline; `psd_no_composite` with the Maximize Compatibility fix.
+  - **Time model** (`shared/timecode.ts`, `shared/media.ts`): integer frames at rational rates, SMPTE drop-frame, round-trip tested over 200,000 frames at five rates; presented frames round the browser's truncated `mediaTime`.
+  - **Player:** video inside the Stage (zoom, pan, shapes that belong to their frame), frame-accurate playhead (requestVideoFrameCallback, seeks serialized and settled on `seeked` for WebKit), J/K/L shuttle, frame steps, speed, in/out loop, timeline with markers and scrub thumbnails, timecode / frames / seconds preference, full screen; audio waveform card with zoom. Comments on a frame, a range or a moment (`frames` / `ms` anchors); carried to new versions clamped and flagged when the rate or length changed. `?frame=` / `?ms=` links.
+- **Verified locally:** 156 server tests on SQLite and on PostgreSQL 17 (incl. 8 derivatives tests and the ffmpeg renderer tests, which skip without ffmpeg; CI installs it); shared 113 tests (timecode, plans; 100% coverage on permissions and workflow); web 7 files; **M3 exit test** in Playwright: comments on frames 0, 1 and 1,799 of a 29.97 drop-frame MP4 and a 23.976 WebM land on the identical frame in **Chromium, Firefox and WebKit**, checked from the pixels (each fixture frame carries its number as a barcode; `scripts/media-fixtures.sh`), plus drop-frame display (`00:01:00;02` at 1,800), shapes shown only on their frame, timeline keys, and an audio range comment. 26 e2e tests, twice in a row. Lint, format, typecheck, brand-check, license gate (162 deps). Screenshots regenerated with video and audio.
+- **Reviews:** IP/license (PASS WITH FIXES, fixed: REUSE entry for the fixtures, NOTICE entries for mp4box, ag-psd, pako, base64-js and new trademark names, QuickTime spec citation in `mp4.ts`). Accessibility (BLOCK, fixed: audio title, zoom controls and focus rings moved onto a chrome card; "Comment on this frame" leaves full screen first; plus a quiet slider while playing, announcements for in/out, ranges, shuttle speed, frame steps, comment jumps and display changes, In/Out/mute/full-screen names and states, focus after clearing a range, a live "At {time}" in the comment box, per-media shortcut lists, a quieter preparing status, 44 px timeline on touch, marker contrast in both themes, key repeat and stuck-K handling).
+- **Not in M3 (deferred, with reasons):** difference view and PDF text diff (X-3, X-4, P1) → M4 with compare polish; synchronized playback in Compare for video (X-1 video part) → M4; safe-area guides (V-12, P1), WebVTT captions (P1; noted by the accessibility review), PSD/AI layer toggling (F-11, P1), HTML5 banners (F-10, needs `OPROOF_CONTENT_URL`) → M4–M6; a demo video in `seed-demo` (needs an encoder; the screenshots use the test-pattern fixture); cleaning up abandoned client preview uploads (a few MB per attempt) → with retention in M4. Audio over 200 MB gets no waveform without ffmpeg.
+- **Next:** M4 (workflows and compliance).
 
 ### 2026-12-03: M2 review loop
 

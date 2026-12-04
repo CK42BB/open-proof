@@ -63,6 +63,12 @@ import { GuestCoach } from './GuestCoach';
 import { GuestIdentity } from './GuestIdentity';
 import { IdentifySheet } from './IdentifySheet';
 import { ReviewPanel } from './ReviewPanel';
+import { ensureDerived } from '../lib/media/derive';
+import { MediaViewer } from './media/MediaViewer';
+import { anchorOf, type Player } from './media/player';
+import { clockFor } from './media/time';
+import { useTimeDisplay } from './media/Transport';
+import type { TimeContext } from './ThreadPanel';
 import './viewer.css';
 import './review.css';
 import type { Draft, Tool } from './tools';
@@ -210,6 +216,38 @@ export function ProofView() {
       blocker === 'verify_again' ||
       !!review.me.decision);
   const isPdf = version?.viewer === 'pdf';
+  const isMedia = version?.viewer === 'video' || version?.viewer === 'audio';
+  const isAudio = version?.viewer === 'audio';
+  const playerRef = useRef<Player | null>(null);
+  // Re-render when the paused position changes, so "At {time}" in the comment box is current.
+  const [, setMediaTick] = useState(0);
+  const draftAnchor = useRef<ReturnType<typeof anchorOf> | null>(null);
+  const [display] = useTimeDisplay();
+  const clock = useMemo(
+    () => (version && isMedia ? clockFor(version, display) : null),
+    [version, isMedia, display],
+  );
+  const time: TimeContext | undefined = clock
+    ? {
+        label: clock.thread,
+        anchor: () => {
+          const p = playerRef.current;
+          const a = p ? anchorOf(p) : { ms: { start: 0, end: 0 } };
+          const pos = a.frames ?? a.ms!;
+          return {
+            ...a,
+            label:
+              pos.end > pos.start
+                ? t('{a} to {b}', { a: clock.label(pos.start), b: clock.label(pos.end) })
+                : clock.label(pos.start),
+          };
+        },
+      }
+    : undefined;
+  // Video and audio wait for a browser to prepare previews (ADR 0008): teammates do it.
+  useEffect(() => {
+    if (me && version) ensureDerived(version);
+  }, [me, version?.id, version?.renderStatus]); // eslint-disable-line react-hooks/exhaustive-deps
   const ready = version?.renderStatus === 'ready';
   const pageCount = version?.pages.length ?? 0;
   const assets = version?.pages[Math.min(page, Math.max(0, pageCount - 1))];
@@ -261,6 +299,13 @@ export function ProofView() {
       const tt = typeof th === 'string' ? threads[th] : th;
       useReview.getState().select(tt?.id ?? null);
       if (tt && tt.at && tt.page !== page) setPage(tt.page);
+      // Timed comments: jump to their moment, paused.
+      const p = playerRef.current;
+      if (tt && p) {
+        p.pause();
+        if (p.isVideo && tt.frames) p.seekFrame(tt.frames.start);
+        else if (tt.ms) p.seekMs(tt.ms.start);
+      }
       if (tt && !panel) setPanel('comments');
     },
     [threads, page, setPage, panel],
@@ -277,11 +322,17 @@ export function ProofView() {
           const th = ev.data.thread;
           if ((th.authorType !== viewer.type || th.authorId !== viewer.id) && !th.carriedFromId)
             say(
-              t('New comment {n} from {name} on page {page}', {
-                n: th.number,
-                name: nameFor(th.authorType, th.authorId),
-                page: th.page + 1,
-              }),
+              clock && clock.thread(th)
+                ? t('New comment {n} from {name} at {time}', {
+                    n: th.number,
+                    name: nameFor(th.authorType, th.authorId),
+                    time: clock.thread(th)!,
+                  })
+                : t('New comment {n} from {name} on page {page}', {
+                    n: th.number,
+                    name: nameFor(th.authorType, th.authorId),
+                    page: th.page + 1,
+                  }),
             );
         }
         if (
@@ -313,7 +364,7 @@ export function ProofView() {
             say(t('The proof is now: {status}', { status: STATUS[ev.data.review.status].label() }));
         }
       }),
-    [id, viewer, nameFor, say],
+    [id, viewer, nameFor, say, clock],
   );
 
   // A new version I uploaded: switch to it, then offer carry-forward once it's ready.
@@ -363,6 +414,7 @@ export function ProofView() {
                   page: draft.page,
                   at: draft.at,
                   shape: draft.shape,
+                  ...draftAnchor.current,
                   color,
                   visibility: 'everyone',
                   body,
@@ -382,6 +434,7 @@ export function ProofView() {
       page: draft.page,
       at: draft.at,
       shape: draft.shape,
+      ...draftAnchor.current,
       color,
       visibility,
       body,
@@ -435,6 +488,7 @@ export function ProofView() {
         return step(ordered[(idx - 1 + ordered.length) % ordered.length]!);
       if (e.key === 'f') return setFocus((x) => !x);
       if (inPanel && e.key === 'r') return; // the comments panel handles R (resolve / reopen)
+      if (isAudio) return;
       const tl = TOOLS.find((x) => x.key === e.key && (!x.pdfOnly || isPdf));
       if (tl && (canComment || tl.id === 'hand')) setTool(tl.id);
     };
@@ -451,6 +505,7 @@ export function ProofView() {
     selectThread,
     canComment,
     isPdf,
+    isAudio,
     shortcutsOn,
     say,
   ]);
@@ -576,7 +631,7 @@ export function ProofView() {
             </button>
           </div>
         )}
-        {ready && (
+        {ready && !isAudio && (
           <div className="zoom row" role="group" aria-label={t('Zoom')}>
             <button
               type="button"
@@ -696,7 +751,7 @@ export function ProofView() {
       </header>
 
       <div className="viewer-body">
-        {ready && (
+        {ready && !isAudio && (
           <div
             className="toolbar"
             role="toolbar"
@@ -782,7 +837,46 @@ export function ProofView() {
               </div>
             </div>
           )}
-          {version && ready && assets && (
+          {version && ready && isMedia && version.media && (
+            <MediaViewer
+              version={version}
+              title={proof.name}
+              background={background}
+              tool={tool}
+              color={color}
+              canComment={canComment}
+              threads={allThreads}
+              selected={selected}
+              onSelect={(tid) => selectThread(tid)}
+              draft={draft}
+              onDraft={(d) => {
+                draftAnchor.current = d && playerRef.current ? anchorOf(playerRef.current) : null;
+                setDraft(d);
+              }}
+              onViewport={setVp}
+              stageRef={stage}
+              playerRef={playerRef}
+              shortcutsOn={shortcutsOn}
+              say={say}
+              onPosition={() => setMediaTick((n) => n + 1)}
+              onCommentHere={() => {
+                setPanel('comments');
+                focusSoon('#general-comment');
+              }}
+              composer={
+                draft ? (
+                  <Composer
+                    color={color}
+                    onColor={setColor}
+                    onPost={post}
+                    onCancel={cancelDraft}
+                    allowInternal={caps.canCommentInternal}
+                  />
+                ) : null
+              }
+            />
+          )}
+          {version && ready && !isMedia && assets && (
             <Stage
               ref={stage}
               assets={assets}
@@ -860,6 +954,7 @@ export function ProofView() {
                 isPdf={isPdf}
                 page={page}
                 versionId={version.id}
+                time={ready ? time : undefined}
               />
             ) : panel === 'review' ? (
               <ReviewPanel internal={!!me} />
@@ -906,6 +1001,7 @@ export function ProofView() {
         <ShortcutsModal
           onClose={() => setHelp(false)}
           isPdf={isPdf}
+          media={isMedia ? (isAudio ? 'audio' : 'video') : null}
           enabled={shortcutsOn}
           onToggle={(on) => {
             setShortcutsOn(on);
@@ -927,34 +1023,73 @@ export function ProofView() {
 function ShortcutsModal({
   onClose,
   isPdf,
+  media,
   enabled,
   onToggle,
 }: {
   onClose: () => void;
   isPdf: boolean;
+  media: 'video' | 'audio' | null;
   enabled: boolean;
   onToggle: (on: boolean) => void;
 }) {
-  const rows: Array<[string, string]> = [
+  type Row = [string, string];
+  const video = media === 'video';
+  const mediaRows: Row[] = media
+    ? [
+        [t('Space'), t('Play or pause (works even with single-key shortcuts off)')],
+        ['J / K / L', t('Play backwards / pause / play (press again to go faster)')],
+        [
+          t('K + J / K + L'),
+          video ? t('Step one frame back / forward') : t('Step 0.1 s back / forward'),
+        ],
+        [
+          ', / .',
+          video
+            ? t('Previous / next frame (Shift: 10 frames)')
+            : t('Back / forward 0.1 s (Shift: 1 s)'),
+        ],
+        ['I / O', t('Mark in / out (a range to loop or comment on)')],
+        ['M', t('Mute or unmute')],
+        ['[ / ]', t('Previous / next comment in time')],
+        [
+          t('On the timeline'),
+          video
+            ? t(
+                'Arrow keys move by a frame (Shift: 10), Page Up / Page Down by a second, Home and End jump to the ends',
+              )
+            : t(
+                'Arrow keys move by 0.1 s (Shift: 1 s), Page Up / Page Down by 5 s, Home and End jump to the ends',
+              ),
+        ],
+      ]
+    : [];
+  const artworkRows: Row[] =
+    media === 'audio'
+      ? []
+      : [
+          ['H', t('Pan tool')],
+          ['C', t('Comment (pin) tool')],
+          ['R', t('Rectangle tool (in the comments list: resolve or reopen)')],
+          ['E', t('Ellipse tool')],
+          ['A', t('Arrow tool')],
+          ['D', t('Draw tool')],
+          ...(isPdf ? ([['T', t('Highlight text tool')]] as Row[]) : []),
+          [t('Enter'), t('On the artwork: place a comment with the keyboard')],
+          [t('Arrow keys'), t('Pan, or move the crosshair (Shift: faster)')],
+          [t('Space + drag'), t('Pan with any tool')],
+          ['0', t('Fit to screen')],
+          ['1', t('Actual size')],
+          ['+ / −', t('Zoom in / out')],
+          [t('Ctrl/⌘ + scroll'), t('Zoom around the pointer')],
+        ];
+  const rows: Row[] = [
     ['?', t('Show this list')],
-    ['H', t('Pan tool')],
-    ['C', t('Comment (pin) tool')],
-    ['R', t('Rectangle tool (in the comments list: resolve or reopen)')],
-    ['E', t('Ellipse tool')],
-    ['A', t('Arrow tool')],
-    ['D', t('Draw tool')],
-    ...(isPdf ? ([['T', t('Highlight text tool')]] as Array<[string, string]>) : []),
-    [t('Enter'), t('On the artwork: place a comment with the keyboard')],
-    [t('Arrow keys'), t('Pan, or move the crosshair (Shift: faster)')],
-    [t('Space + drag'), t('Pan with any tool')],
-    ['0', t('Fit to screen')],
-    ['1', t('Actual size')],
-    ['+ / −', t('Zoom in / out')],
-    [t('Ctrl/⌘ + scroll'), t('Zoom around the pointer')],
-    ...(isPdf
-      ? ([[t('Page Up / Page Down'), t('Previous / next page')]] as Array<[string, string]>)
-      : []),
-    ['J / K', t('Next / previous open comment')],
+    ...mediaRows,
+    ...artworkRows,
+    ...(media === 'audio' ? ([[t('Ctrl/⌘ + scroll'), t('Zoom the waveform')]] as Row[]) : []),
+    ...(isPdf ? ([[t('Page Up / Page Down'), t('Previous / next page')]] as Row[]) : []),
+    ...(media ? [] : ([['J / K', t('Next / previous open comment')]] as Row[])),
     ['F', t('Focus mode: hide everything but the artwork')],
     [t('Esc'), t('Cancel a comment, leave focus mode, clear the selection')],
     [t('Ctrl/⌘ + Enter'), t('Post a comment or reply')],

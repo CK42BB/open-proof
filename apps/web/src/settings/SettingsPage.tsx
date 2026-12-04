@@ -302,6 +302,18 @@ function Appearance() {
             <option value="compact">{t('Compact')}</option>
           </select>
         </div>
+        <div className="field">
+          <label htmlFor="time-display">{t('Video times')}</label>
+          <select
+            id="time-display"
+            value={me.preferences.timeDisplay ?? 'timecode'}
+            onChange={(e) => set({ timeDisplay: e.target.value as UserPreferences['timeDisplay'] })}
+          >
+            <option value="timecode">{t('Timecode (00:00:12:05)')}</option>
+            <option value="frames">{t('Frame numbers')}</option>
+            <option value="seconds">{t('Seconds')}</option>
+          </select>
+        </div>
       </div>
     </section>
   );

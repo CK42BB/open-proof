@@ -166,6 +166,7 @@ export async function finalizeUpload(
             dpi: null,
             bit_depth: null,
             page_sizes_json: '[]',
+            media_json: null,
             created_at: now,
           })
           .execute();

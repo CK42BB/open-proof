@@ -651,11 +651,16 @@
   position: sticky;
   bottom: 0;
   display: flex;
-  align-items: flex-end;
+  flex-direction: column;
+  align-items: stretch;
   gap: var(--space-2);
   padding: var(--space-3);
   background: var(--bg);
   border-top: 1px solid var(--border);
+}
+
+.general-composer > .row {
+  justify-content: flex-end;
 }
 
 /* ----- Info, carry-forward, shortcuts ----- */

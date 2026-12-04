@@ -59,6 +59,14 @@ const ProductEnv = z.object({
   RENDER_MEMORY_MB: z.coerce.number().int().min(128).max(65536).default(1024),
   MAX_INPUT_MP: z.coerce.number().int().min(1).max(10000).default(268),
   MAX_PDF_PAGES: z.coerce.number().int().min(1).max(10000).default(500),
+  // Optional, admin-supplied ffmpeg (ADR 0008). Never bundled in the default image.
+  FFMPEG_PATH: opt,
+  /** Defaults to `ffprobe` next to FFMPEG_PATH. */
+  FFPROBE_PATH: opt,
+  /** Make a VP9/Opus WebM proxy for every video, not only ones browsers can't play. */
+  ALWAYS_PROXY: bool,
+  /** Wall-clock limit for one video or audio job (transcoding takes longer than images). */
+  MEDIA_TIMEOUT_S: z.coerce.number().int().min(30).max(86400).default(3600),
 });
 
 /** Shared suite variables and process settings. */
@@ -127,6 +135,8 @@ export interface Config {
     maxInputMp: number;
     maxPdfPages: number;
   };
+  /** Present only when an admin configured ffmpeg. */
+  ffmpeg: null | { ffmpeg: string; ffprobe: string; alwaysProxy: boolean; timeoutS: number };
   s3: null | {
     endpoint?: string;
     region: string;
@@ -274,6 +284,19 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       maxInputMp: pe.MAX_INPUT_MP,
       maxPdfPages: pe.MAX_PDF_PAGES,
     },
+    ffmpeg: pe.FFMPEG_PATH
+      ? {
+          ffmpeg: pe.FFMPEG_PATH,
+          ffprobe:
+            pe.FFPROBE_PATH ??
+            path.join(
+              path.dirname(pe.FFMPEG_PATH),
+              path.basename(pe.FFMPEG_PATH).replace(/ffmpeg/, 'ffprobe'),
+            ),
+          alwaysProxy: pe.ALWAYS_PROXY,
+          timeoutS: pe.MEDIA_TIMEOUT_S,
+        }
+      : null,
     s3: se.S3_BUCKET
       ? {
           endpoint: se.S3_ENDPOINT,

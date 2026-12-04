@@ -192,8 +192,12 @@ describe('uploads and rendering', () => {
   });
 
   it('refuses unsupported and disguised files with guidance', async () => {
-    const mov = await tusUpload(ana.client, { filename: 'clip.mov', projectId }, Buffer.from('x'));
-    expect(mov.created.status).toBe(415);
+    const pptx = await tusUpload(
+      ana.client,
+      { filename: 'deck.pptx', projectId },
+      Buffer.from('x'),
+    );
+    expect(pptx.created.status).toBe(415);
     const html = await tusUpload(
       ana.client,
       { filename: 'cat.png', projectId },

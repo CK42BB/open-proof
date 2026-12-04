@@ -4,6 +4,7 @@ import { AlertCircle, Clock } from 'lucide-react';
 import type { Version } from '@opensuite/proof-shared';
 import { t } from '../lib/i18n';
 import { useProjects } from '../lib/projects';
+import { useDerive } from '../lib/media/derive';
 import { renderErrorMessage } from '../lib/renderErrors';
 
 /** In lists, pass `live={false}`: one page-level region announces ready/failed instead. */
@@ -17,7 +18,35 @@ export function RenderState({
   live?: boolean;
 }) {
   const progress = useProjects((s) => s.progress.get(version.id));
+  const deriving = useDerive((s) => s.running[version.id]);
   if (version.renderStatus === 'ready') return null;
+  if (version.renderStatus === 'needs_client')
+    return (
+      <span className="render-state" role={live ? 'status' : undefined}>
+        {deriving ? (
+          <span className="spinner" style={{ width: 14, height: 14 }} aria-hidden="true" />
+        ) : (
+          <Clock size={16} strokeWidth={1.75} aria-hidden="true" />
+        )}
+        <span>
+          {deriving ? (
+            <>
+              {/* The percentage is visible only; the status text stays the same while it runs. */}
+              {t('Preparing previews in this browser…')}{' '}
+              <span aria-hidden="true">
+                {t('{pct}%', { pct: Math.round(deriving.progress * 100) })}
+              </span>
+            </>
+          ) : detailed ? (
+            t(
+              'Waiting for a teammate’s browser to prepare previews. It happens when the uploader or a teammate opens this proof.',
+            )
+          ) : (
+            t('Waiting to prepare')
+          )}
+        </span>
+      </span>
+    );
   if (version.renderStatus === 'failed')
     return (
       <span className="render-state render-failed" role={live ? 'status' : undefined}>

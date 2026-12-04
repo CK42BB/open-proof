@@ -27,6 +27,17 @@ license allowlist.
 
 Icons are from Lucide (https://lucide.dev), ISC License.
 
+Media and PSD support use these packages, each under its own license (full texts in
+THIRD_PARTY_LICENSES.md):
+- mp4box.js (mp4box), BSD-3-Clause, Copyright (c) 2012 Telecom ParisTech/TSI/MM/GPAC
+  Cyril Concolato. Bundled into the web client.
+- ag-psd, MIT, Copyright (c) 2016 Agamnentzar.
+- pako, MIT AND Zlib, Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn
+  (zlib port: Jean-loup Gailly and Mark Adler).
+- base64-js, MIT, Copyright (c) 2014 Jameson Little.
+OpenProof bundles no video or audio codecs (ADR 0008). An ffmpeg you add is a separate
+program under its own license.
+
 Bundled native libraries, WebAssembly and fonts
 -----------------------------------------------
 Rendering uses prebuilt native code shipped inside npm packages. Each keeps its
@@ -54,7 +65,8 @@ The container image adds the DejaVu (Bitstream Vera license) and Liberation
 Trademarks
 ----------
 "OpenProof" is the name of this project. Names of other products and
-companies (for example Ziflow, Filestage, Frame.io, Adobe, Google, Okta) are
+companies (for example Ziflow, Filestage, Frame.io, Adobe, Photoshop, Illustrator, Apple
+ProRes, QuickTime, Avid DNxHR, Google, Okta) are
 trademarks of their respective owners. They are used in this project only to
 describe interoperability or compatibility (nominative use) and do not imply
 any affiliation with or endorsement by those owners.

@@ -5,6 +5,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Clock,
   CornerDownRight,
   Lock,
   MessageSquare,
@@ -56,7 +57,22 @@ export interface PanelProps {
   isPdf: boolean;
   page: number;
   versionId: string;
+  /** Video and audio: time labels, and the moment a new general comment is anchored to. */
+  time?: TimeContext;
 }
+
+export interface TimeContext {
+  label: (th: Thread) => string | null;
+  /** Where a general comment posted now would sit, with its label. */
+  anchor: () => {
+    frames?: { start: number; end: number };
+    ms?: { start: number; end: number };
+    label: string;
+  };
+}
+
+/** Video and audio threads sort by time; untimed ones (general comments) come first. */
+const timeKey = (th: Thread) => th.frames?.start ?? th.ms?.start ?? -1;
 
 export const sortThreads = (list: Thread[], sort: Sort) =>
   [...list].sort((a, b) =>
@@ -64,10 +80,12 @@ export const sortThreads = (list: Thread[], sort: Sort) =>
       ? b.createdAt.localeCompare(a.createdAt)
       : sort === 'oldest'
         ? a.createdAt.localeCompare(b.createdAt)
-        : positionOrder(
+        : (a.frames || a.ms || b.frames || b.ms ? timeKey(a) - timeKey(b) : 0) ||
+          positionOrder(
             { page: a.page, at: a.at ?? { x: -1, y: -1 } },
             { page: b.page, at: b.at ?? { x: -1, y: -1 } },
-          ) || a.number - b.number,
+          ) ||
+          a.number - b.number,
   );
 
 export function ThreadPanel(props: PanelProps) {
@@ -181,7 +199,7 @@ export function ThreadPanel(props: PanelProps) {
             onChange={(e) => setSort(e.target.value as Sort)}
             aria-label={t('Sort comments')}
           >
-            <option value="position">{t('By position')}</option>
+            <option value="position">{props.time ? t('By time') : t('By position')}</option>
             <option value="newest">{t('Newest first')}</option>
             <option value="oldest">{t('Oldest first')}</option>
           </select>
@@ -228,7 +246,7 @@ export function ThreadPanel(props: PanelProps) {
           </p>
         )}
       </div>
-      {canComment && <GeneralComposer versionId={versionId} />}
+      {canComment && <GeneralComposer versionId={versionId} time={props.time} />}
     </section>
   );
 }
@@ -242,7 +260,9 @@ const ThreadItem = memo(function ThreadItem({
   caps,
   isPdf,
   onToggle,
+  time,
 }: PanelProps & { thread: Thread; active: boolean; onToggle: (t: Thread) => Promise<void> }) {
+  const when = time?.label(th) ?? null;
   const [replying, setReplying] = useState(false);
   const [busy, setBusy] = useState(false);
   const canReply = th.visibility === 'everyone' ? caps.canComment : caps.canCommentInternal;
@@ -288,7 +308,17 @@ const ThreadItem = memo(function ThreadItem({
       </button>
       <div className="row wrap small thread-chips">
         {isPdf && th.at && <span className="tag">{t('Page {n}', { n: th.page + 1 })}</span>}
-        {!th.at && (
+        {when && (
+          <span
+            className="tag tabular"
+            title={th.frames ? t('Frame {n}', { n: th.frames.start }) : undefined}
+          >
+            <Clock size={12} strokeWidth={1.75} aria-hidden="true" />{' '}
+            <span className="sr-only">{t('At')} </span>
+            {when}
+          </span>
+        )}
+        {!th.at && !when && (
           <span className="tag">
             <MessageSquare size={12} strokeWidth={1.75} aria-hidden="true" /> {t('General')}
           </span>
@@ -544,14 +574,21 @@ function ReplyBox({ threadId, onDone }: { threadId: string; onDone: () => void }
   );
 }
 
-function GeneralComposer({ versionId }: { versionId: string }) {
+function GeneralComposer({ versionId, time }: { versionId: string; time?: TimeContext }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [timed, setTimed] = useState(true);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const anchor = time?.anchor();
   const send = async () => {
     setBusy(true);
     try {
-      const th = await api.post<Thread>(`/versions/${versionId}/threads`, { body: text });
+      const at = time && timed ? time.anchor() : null;
+      const th = await api.post<Thread>(`/versions/${versionId}/threads`, {
+        body: text,
+        ...(at?.frames ? { frames: at.frames } : {}),
+        ...(at?.ms ? { ms: at.ms } : {}),
+      });
       useReview.getState().upsertThread(th);
       setText('');
     } catch (err) {
@@ -560,6 +597,7 @@ function GeneralComposer({ versionId }: { versionId: string }) {
       setBusy(false);
     }
   };
+  const label = time ? t('Comment at this moment') : t('Comment on the whole proof');
   return (
     <form
       className="general-composer"
@@ -569,7 +607,7 @@ function GeneralComposer({ versionId }: { versionId: string }) {
       }}
     >
       <label htmlFor="general-comment" className="sr-only">
-        {t('Comment on the whole proof')}
+        {timed && anchor ? t('Comment at {time}', { time: anchor.label }) : label}
       </label>
       <textarea
         id="general-comment"
@@ -581,11 +619,23 @@ function GeneralComposer({ versionId }: { versionId: string }) {
         }}
         rows={2}
         maxLength={10000}
-        placeholder={t('Comment on the whole proof')}
+        placeholder={
+          timed && anchor
+            ? t('Comment at {time}', { time: anchor.label })
+            : t('Comment on the whole proof')
+        }
       />
-      <button type="submit" className="btn btn-sm" disabled={busy || !text.trim()}>
-        {t('Post')}
-      </button>
+      <div className="row small">
+        {anchor && (
+          <label className="row grow">
+            <input type="checkbox" checked={timed} onChange={(e) => setTimed(e.target.checked)} />
+            <span className="tabular">{t('At {time}', { time: anchor.label })}</span>
+          </label>
+        )}
+        <button type="submit" className="btn btn-sm" disabled={busy || !text.trim()}>
+          {t('Post')}
+        </button>
+      </div>
     </form>
   );
 }

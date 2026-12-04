@@ -2,7 +2,7 @@
 // Captures the documentation screenshots from a real server filled with the demo studio.
 // Usage: pnpm build && pnpm screenshots   (writes docs/images/screenshots/*.png)
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
@@ -67,6 +67,41 @@ async function shot(page, name) {
   await sleep(600); // let tiles, fonts and pdf.js settle
   await page.screenshot({ path: path.join(OUT, `${name}.png`) });
   console.log(`  ${name}.png`);
+}
+
+/** A stereo WAV tone that swells (original, generated here). */
+function wav(seconds = 20, rate = 22050) {
+  const n = seconds * rate;
+  const data = Buffer.alloc(n * 4);
+  for (let i = 0; i < n; i++) {
+    const env = Math.abs(Math.sin((Math.PI * 3 * i) / n)) * (0.4 + 0.6 * Math.random());
+    const v = Math.round(Math.sin((2 * Math.PI * 220 * i) / rate) * env * 20000);
+    data.writeInt16LE(v, i * 4);
+    data.writeInt16LE(Math.round(v * 0.7), i * 4 + 2);
+  }
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0);
+  h.writeUInt32LE(36 + data.length, 4);
+  h.write('WAVEfmt ', 8);
+  h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(1, 20);
+  h.writeUInt16LE(2, 22);
+  h.writeUInt32LE(rate, 24);
+  h.writeUInt32LE(rate * 4, 28);
+  h.writeUInt16LE(4, 32);
+  h.writeUInt16LE(16, 34);
+  h.write('data', 36);
+  h.writeUInt32LE(data.length, 40);
+  return Buffer.concat([h, data]);
+}
+
+/** Upload files to a project's root from the project page; wait until each shows a card. */
+async function uploadTo(page, project, files) {
+  await page.goto(base);
+  await page.getByRole('link', { name: new RegExp(project) }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Upload files' }).first().click();
+  await (await chooser).setFiles(files);
 }
 
 /** Open a proof from its project by name; optionally pick a version and a comment. */
@@ -170,6 +205,63 @@ try {
   await guest.getByRole('button', { name: 'Skip' }).click();
   await shot(guest, 'guest');
   await guestCtx.close();
+
+  // Video and audio: a test-pattern clip whose frames carry their numbers, and a tone.
+  const media = mkdtempSync(path.join(tmpdir(), `${product.code}-shots-media-`));
+  const clip = path.join(media, 'Test pattern 29.97 fps.mp4');
+  copyFileSync(path.join(ROOT, 'e2e/fixtures/media/df2997.mp4'), clip);
+  const tone = path.join(media, 'Radio spot voiceover.wav');
+  writeFileSync(tone, wav());
+  await uploadTo(page, 'Tidewell', [clip, tone]);
+  await page
+    .getByRole('article')
+    .filter({ hasText: 'Test pattern' })
+    .locator('img')
+    .waitFor({ timeout: 90_000 });
+  await page.getByRole('link', { name: 'Test pattern 29.97 fps' }).first().click();
+  await page.locator('.stage-video').waitFor({ state: 'attached' });
+  await page.goto(`${page.url().split('?')[0]}?frame=420`);
+  await page.locator('.stage-video').waitFor({ state: 'attached' });
+  await sleep(800);
+  await page.getByRole('button', { name: /^Rectangle/ }).click();
+  const box = await page.locator('.stage').boundingBox();
+  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.38);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.62, { steps: 6 });
+  await page.mouse.up();
+  await page.getByLabel('Comment', { exact: true }).fill('The colour bars jump on this frame');
+  await page.locator('.composer-anchor').getByRole('button', { name: 'Post' }).click();
+  await page.locator('.thread').filter({ hasText: 'colour bars' }).waitFor();
+  const timeline = page.getByRole('slider', { name: 'Timeline' });
+  await sleep(300); // posting moves focus to the new pin on the next frame
+  await timeline.focus();
+  await page.keyboard.press('End');
+  for (let i = 0; i < 12; i++) await page.keyboard.press('PageDown');
+  await page.keyboard.press('i');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('PageUp');
+  await page.keyboard.press('o');
+  await page.getByRole('button', { name: 'Comment on the range' }).click();
+  await page.locator('#general-comment').fill('Hold the end card a little longer');
+  await page.getByRole('button', { name: 'Post', exact: true }).last().click();
+  await page.locator('.thread').filter({ hasText: 'end card' }).locator('.thread-head').click();
+  await page.locator('.thread').filter({ hasText: 'colour bars' }).locator('.thread-head').click();
+  await shot(page, 'video');
+
+  await page.goto(base);
+  await page.getByRole('link', { name: /Tidewell/ }).click();
+  await page.getByRole('link', { name: 'Radio spot voiceover' }).first().click();
+  const wave = page.getByRole('slider', { name: 'Waveform' });
+  await wave.waitFor({ timeout: 60_000 });
+  await wave.focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('i');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('o');
+  await page.getByRole('button', { name: 'Comment on the range' }).click();
+  await page.locator('#general-comment').fill('Breath before this line; can we trim it?');
+  await page.getByRole('button', { name: 'Post', exact: true }).last().click();
+  await shot(page, 'audio');
+  rmSync(media, { recursive: true, force: true });
 
   await page.goto(`${base}/admin/people`);
   await shot(page, 'admin');

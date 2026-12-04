@@ -6,29 +6,33 @@ This page covers configuring, securing and maintaining an OpenProof instance.
 
 OpenProof is configured with environment variables, validated at startup. A wrong value stops the server with a message naming the variable and an example. Product variables use the `OPROOF_` prefix; variables shared by every Open Suite product are unprefixed.
 
-| Variable                                                 | Default                                          | Purpose                                                                                            |
-| -------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| `OPROOF_PUBLIC_URL`                                      | `http://localhost:8081` (required in production) | The URL people use. Links in emails and SSO redirects use it.                                      |
-| `OPROOF_DATA_DIR`                                        | `./data` (`/data` in the image)                  | Database (SQLite), files, generated secret.                                                        |
-| `OPROOF_SECRET`                                          | generated, stored as `secret.key`                | Signs sessions. If you set it, use 32+ characters and never change it.                             |
-| `OPROOF_SOURCE_URL`                                      | this repository                                  | The About link (AGPL §13). Point it at your fork if you change the code.                           |
-| `OPROOF_LOG_LEVEL`                                       | `info`                                           | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`.                                      |
-| `OPROOF_MAX_UPLOAD_MB`                                   | `5120`                                           | Largest upload. Admins can lower it in the console, not raise it.                                  |
-| `OPROOF_TRUST_PROXY`                                     | `false`                                          | Set `true` behind Caddy or nginx so client IPs (rate limits, audit log) are correct.               |
-| `OPROOF_CONTENT_URL`                                     | unset                                            | A second origin for user content such as HTML5 banners. Must differ from the public URL.           |
-| `OPROOF_RENDER_CONCURRENCY`                              | CPU cores − 1 (at least 1)                       | How many files are prepared at once.                                                               |
-| `OPROOF_RENDER_TIMEOUT_S`                                | `120`                                            | Wall-clock limit for preparing one file.                                                           |
-| `OPROOF_RENDER_MEMORY_MB`                                | `1024`                                           | Memory limit for one preparation worker.                                                           |
-| `OPROOF_MAX_INPUT_MP`                                    | `268`                                            | Largest image, in megapixels, that will be prepared.                                               |
-| `OPROOF_MAX_PDF_PAGES`                                   | `500`                                            | Pages prepared per PDF. Longer documents show a note that only the first pages are ready.          |
-| `PORT`, `HOST`                                           | `8081`, `0.0.0.0`                                | Listen address.                                                                                    |
-| `DATABASE_URL`                                           | SQLite in the data dir                           | `postgres://user:pass@host:5432/db` switches to PostgreSQL.                                        |
-| `S3_*`                                                   | unset (local disk)                               | Any S3-compatible store: `S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`, keys, `S3_FORCE_PATH_STYLE`.     |
-| `SMTP_URL`, `SMTP_FROM`                                  | unset                                            | Email for review invitations, codes and notifications. Strongly recommended; see below.            |
-| `OPROOF_WEB_PUSH`                                        | `false`                                          | Lets people turn on notifications on their devices (sends through browser vendors' push services). |
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | generated, stored as `vapid.json`                | Web Push keys. Set them only to share keys across reinstalls.                                      |
-| `OPROOF_OUTBOUND_PRIVATE_HOSTS`                          | unset                                            | Host names allowed to resolve to private addresses for outbound posts, e.g. `chat.internal`.       |
-| `OIDC_*`                                                 | unset                                            | Single sign-on; see below.                                                                         |
+| Variable                                                 | Default                                          | Purpose                                                                                                          |
+| -------------------------------------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `OPROOF_PUBLIC_URL`                                      | `http://localhost:8081` (required in production) | The URL people use. Links in emails and SSO redirects use it.                                                    |
+| `OPROOF_DATA_DIR`                                        | `./data` (`/data` in the image)                  | Database (SQLite), files, generated secret.                                                                      |
+| `OPROOF_SECRET`                                          | generated, stored as `secret.key`                | Signs sessions. If you set it, use 32+ characters and never change it.                                           |
+| `OPROOF_SOURCE_URL`                                      | this repository                                  | The About link (AGPL §13). Point it at your fork if you change the code.                                         |
+| `OPROOF_LOG_LEVEL`                                       | `info`                                           | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`.                                                    |
+| `OPROOF_MAX_UPLOAD_MB`                                   | `5120`                                           | Largest upload. Admins can lower it in the console, not raise it.                                                |
+| `OPROOF_TRUST_PROXY`                                     | `false`                                          | Set `true` behind Caddy or nginx so client IPs (rate limits, audit log) are correct.                             |
+| `OPROOF_CONTENT_URL`                                     | unset                                            | A second origin for user content such as HTML5 banners. Must differ from the public URL.                         |
+| `OPROOF_RENDER_CONCURRENCY`                              | CPU cores − 1 (at least 1)                       | How many files are prepared at once.                                                                             |
+| `OPROOF_RENDER_TIMEOUT_S`                                | `120`                                            | Wall-clock limit for preparing one file.                                                                         |
+| `OPROOF_RENDER_MEMORY_MB`                                | `1024`                                           | Memory limit for one preparation worker.                                                                         |
+| `OPROOF_MAX_INPUT_MP`                                    | `268`                                            | Largest image, in megapixels, that will be prepared.                                                             |
+| `OPROOF_MAX_PDF_PAGES`                                   | `500`                                            | Pages prepared per PDF. Longer documents show a note that only the first pages are ready.                        |
+| `OPROOF_FFMPEG_PATH`                                     | unset                                            | Path to an ffmpeg you supply (see [Video and audio](#video-and-audio)). Unset: browsers prepare video and audio. |
+| `OPROOF_FFPROBE_PATH`                                    | `ffprobe` next to ffmpeg                         | Path to ffprobe, if it isn't beside ffmpeg.                                                                      |
+| `OPROOF_ALWAYS_PROXY`                                    | `false`                                          | With ffmpeg: make a WebM copy of every video, not only ones browsers can't play.                                 |
+| `OPROOF_MEDIA_TIMEOUT_S`                                 | `3600`                                           | With ffmpeg: wall-clock limit for preparing one video or audio file.                                             |
+| `PORT`, `HOST`                                           | `8081`, `0.0.0.0`                                | Listen address.                                                                                                  |
+| `DATABASE_URL`                                           | SQLite in the data dir                           | `postgres://user:pass@host:5432/db` switches to PostgreSQL.                                                      |
+| `S3_*`                                                   | unset (local disk)                               | Any S3-compatible store: `S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`, keys, `S3_FORCE_PATH_STYLE`.                   |
+| `SMTP_URL`, `SMTP_FROM`                                  | unset                                            | Email for review invitations, codes and notifications. Strongly recommended; see below.                          |
+| `OPROOF_WEB_PUSH`                                        | `false`                                          | Lets people turn on notifications on their devices (sends through browser vendors' push services).               |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | generated, stored as `vapid.json`                | Web Push keys. Set them only to share keys across reinstalls.                                                    |
+| `OPROOF_OUTBOUND_PRIVATE_HOSTS`                          | unset                                            | Host names allowed to resolve to private addresses for outbound posts, e.g. `chat.internal`.                     |
+| `OIDC_*`                                                 | unset                                            | Single sign-on; see below.                                                                                       |
 
 `deploy/compose/.env.example` lists every variable with comments.
 
@@ -96,6 +100,8 @@ Every uploaded file is checked by its contents (never its name), then prepared i
 - **Images** get an sRGB preview, a thumbnail and, above 4,096 px, Deep Zoom tiles for sharp zooming. The original color mode, ICC profile name, resolution and bit depth are shown in the viewer. CMYK files are labeled "on-screen color is approximate".
 - **SVG** is drawn without scripts or external references, then treated as an image. The original SVG is only ever downloaded, never displayed from the app's address.
 - **PDF** (and .ai saved with PDF compatibility) get page sizes, thumbnails, previews and the text of each page. The viewer draws pages as vectors.
+- **Photoshop** (.psd, .psb) files are shown from the flattened image Photoshop stores when _Maximize Compatibility_ is on; layers aren't opened. A file saved without it fails with a message telling the uploader to turn the option on and save again.
+- **Video and audio** are described in the next section.
 
 Jobs survive restarts. A job that times out or crashes is retried once; a damaged file fails with a message telling the uploader what to do. Previews are a cache: `oproof render --rebuild` regenerates all of them, and they're never needed to restore a backup.
 
@@ -119,6 +125,38 @@ Backup, restore and export commands arrive in M4. Until then, back up the data v
 
 Pull the new image and restart. Migrations run automatically at start-up and are forward-only. Read the [changelog](../CHANGELOG.md) first.
 
-## Optional binaries
+## Video and audio
 
-The default image contains no video or audio codecs, LibreOffice or Ghostscript ([ADR 0008](adr/0008-codec-policy.md)). From M3 you can build a derived image (`FROM ghcr.io/ck42bb/oproof` plus your package install) and point `OPROOF_FFMPEG_PATH` and friends at the binaries. Licensing of that derived image is your responsibility.
+The default image contains no video or audio codecs ([ADR 0008](adr/0008-codec-policy.md)). Browsers decode media with their own licensed decoders:
+
+- After an upload, the uploader's browser reads the file and sends back a poster frame, scrub thumbnails, a waveform and the details the viewer needs (duration, frame rate, start timecode). If that tab closes first, the next team member who opens the proof finishes the job. Guests never do this work.
+- The original file is what people play and what decisions are recorded against. The previews only help people find their way around it.
+- If the browser can't play the file (ProRes, DNxHR, or HEVC in some browsers), the viewer names the codec and says what to do: export a browser-friendly version, or ask you to add ffmpeg.
+- Anyone who can see a video or audio proof can play it, including guests whose downloads are off. Playing streams the file, so a determined viewer can save it, just as they can save an image preview. Use download permissions to control the original's download button and link, not secrecy.
+- Audio files over 200 MB get no waveform unless ffmpeg is configured; they still play and take comments.
+
+### Adding ffmpeg (optional)
+
+With ffmpeg, the server prepares video and audio itself and makes a VP9/Opus WebM copy of any file browsers can't play. Build a derived image with an ffmpeg you choose (an LGPL build is recommended). The simplest recipe uses Debian's package:
+
+```dockerfile
+FROM ghcr.io/ck42bb/oproof:latest
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+USER node
+ENV OPROOF_FFMPEG_PATH=/usr/bin/ffmpeg
+```
+
+The image is based on Debian (bookworm) and runs as the `node` user. Debian's ffmpeg package is a GPL build; to use an LGPL build, copy a static LGPL binary into the image instead and point `OPROOF_FFMPEG_PATH` at it.
+
+**Licensing of that derived image is your responsibility.** Distribution builds of ffmpeg often include GPL components and encoders for patent-encumbered formats. Check what your build includes and what that means where you use it. OpenProof calls ffmpeg as a separate program by path and never links to it.
+
+- `OPROOF_FFPROBE_PATH` sets ffprobe's path if it isn't beside ffmpeg.
+- `OPROOF_ALWAYS_PROXY=true` makes a WebM copy of every video, so playback doesn't depend on each viewer's browser. It costs CPU time and disk space.
+- `OPROOF_MEDIA_TIMEOUT_S` (default one hour) limits one job; transcoding a long video takes a while on a small server.
+
+ffmpeg runs inside the same isolated preparation worker as every other renderer, with the same empty environment. `oproof render --rebuild` prepares existing video and audio again with ffmpeg after you add it.
+
+### Other optional binaries
+
+LibreOffice and Ghostscript (office documents, PostScript) aren't used yet. They will follow the same pattern: a derived image, configured by path, licensing your responsibility.
