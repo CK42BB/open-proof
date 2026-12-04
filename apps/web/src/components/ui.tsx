@@ -26,7 +26,18 @@ export function Glyph({ name, size = 20 }: { name: keyof typeof glyphs; size?: n
 }
 
 /** Initials on a deterministic tint derived from the id (8 annotation tokens). */
-export function Avatar({ id, name, size = 32 }: { id: string; name: string; size?: number }) {
+/** Initials on a color from the id hash; external reviewers get an outline ring (brand §4). */
+export function Avatar({
+  id,
+  name,
+  size = 32,
+  guest = false,
+}: {
+  id: string;
+  name: string;
+  size?: number;
+  guest?: boolean;
+}) {
   let h = 0;
   for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   const initials = name
@@ -37,7 +48,7 @@ export function Avatar({ id, name, size = 32 }: { id: string; name: string; size
     .toUpperCase();
   return (
     <span
-      className={`avatar tint-${(h % 7) + 1}`}
+      className={`avatar tint-${(h % 7) + 1}${guest ? ' avatar-guest' : ''}`}
       style={{ width: size, height: size, fontSize: Math.round(size * 0.4) }}
       aria-hidden="true"
     >
@@ -238,4 +249,38 @@ export function useTitle(page: string) {
   useEffect(() => {
     document.title = [page, org].filter(Boolean).join(' · ');
   }, [page, org]);
+}
+
+/** Confirmation for actions that take something away: names the thing and the consequence. */
+export function ConfirmDialog({
+  title,
+  children,
+  confirmLabel,
+  onConfirm,
+  onCancel,
+}: {
+  title: string;
+  children: ReactNode;
+  confirmLabel: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <Modal
+      title={title}
+      onClose={onCancel}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onCancel}>
+            {t('Cancel')}
+          </button>
+          <button type="button" className="btn btn-danger" onClick={onConfirm}>
+            {confirmLabel}
+          </button>
+        </>
+      }
+    >
+      <p>{children}</p>
+    </Modal>
+  );
 }

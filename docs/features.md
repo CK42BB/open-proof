@@ -2,13 +2,16 @@
 
 OpenProof is creative review and approval for teams of up to about 200 people. It runs as a single container that you host yourself. There is no paid tier and no "enterprise edition".
 
-This page tours what's in the current release (milestone M1), then lists what's coming and what we deliberately don't build.
+This page tours what's in the current release (milestone M2), then lists what's coming and what we deliberately don't build.
 
 - [1. Comment on the exact spot](#1-comment-on-the-exact-spot)
 - [2. Versions that remember](#2-versions-that-remember)
 - [3. PDFs and large images](#3-pdfs-and-large-images)
 - [4. Projects and uploads](#4-projects-and-uploads)
 - [5. Safe by design](#5-safe-by-design)
+- [6. Review and approve](#6-review-and-approve)
+- [7. Clients review without an account](#7-clients-review-without-an-account)
+- [8. Compare versions](#8-compare-versions)
 - [More screenshots](#more-screenshots)
 - [Coming next](#coming-next)
 - [What we deliberately don't do](#what-we-deliberately-dont-do)
@@ -66,6 +69,32 @@ Every version keeps its uploader, time, note, original file and SHA-256. Uploadi
 - SVGs are drawn without scripts or external references and are never shown from the app's own address. Originals always download as attachments.
 - A fuzz test runs 200 malformed files through the whole pipeline on every change (5,000 nightly).
 
+## 6. Review and approve
+
+![The review panel: who's deciding, and the decision record with the file's fingerprint](images/screenshots/review.png)
+
+- **Send for review** from the proof: pick teammates or type any email, choose who decides (everyone, any one person, a decision maker, or a number of approvals), add a due date and a message.
+- **Decisions:** Approved, Approved with changes, Changes required, or Not relevant, with an optional note. Approving while comments are open asks first.
+- **The decision record** keeps every decision with who, when, the version and its SHA-256 fingerprint, and how many comments were open. Nothing in it is ever edited.
+- **A new version reopens the review.** Approved proofs can be locked; managers unlock with a reason.
+- **Notifications** by bell, email and on your devices; **My reviews** lists what's waiting for you, overdue first. Projects can post to an OpenChat channel.
+
+## 7. Clients review without an account
+
+| The first visit                                        | Deciding on a phone                             |
+| ------------------------------------------------------ | ----------------------------------------------- |
+| ![First-visit tips](images/screenshots/guest-tips.png) | ![Guest decision](images/screenshots/guest.png) |
+
+- The email link opens the proof directly. Three short tips show where to comment, reply and decide.
+- Guests see only comments meant for them, never internal notes or teammates hidden from guests.
+- **Share links** for a proof or a whole folder, with a password and end date if you like. Visitors confirm their email with a code before they comment or decide, and turning a link off ends access at once.
+
+## 8. Compare versions
+
+![Swipe between v1 and v2 of the poster](images/screenshots/compare.png)
+
+Side by side (zoom and pan together), overlay with an opacity slider, or a swipe divider you can drag or move with the arrow keys.
+
 ## More screenshots
 
 | Dark theme                           | On a phone                               | Keyboard placement                           |
@@ -78,12 +107,11 @@ Every version keeps its uploader, time, note, original file and SHA-256. Uploadi
 
 ## Coming next
 
-| Milestone | What                                                                                                                                      |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| M2        | External reviewers without accounts, share links, approval decisions with a record, notifications, compare (side by side, overlay, swipe) |
-| M3        | Video and audio with frame-accurate comments, layered design files                                                                        |
-| M4        | Multi-stage workflows, approval certificates, search, retention, backup and restore                                                       |
-| M5        | Scoped API tokens, webhooks, a CLI uploader, importers from other proofing tools                                                          |
+| Milestone | What                                                                                |
+| --------- | ----------------------------------------------------------------------------------- |
+| M3        | Video and audio with frame-accurate comments, layered design files                  |
+| M4        | Multi-stage workflows, approval certificates, search, retention, backup and restore |
+| M5        | Scoped API tokens, webhooks, a CLI uploader, importers from other proofing tools    |
 
 The [build plan](PLAN.md) has the details.
 

@@ -8,7 +8,8 @@ import type { Ctx } from '../../context.js';
 import type { UploadsTable, UsersTable } from '../../db/schema.js';
 import { ulid } from '../../lib/ids.js';
 import { nowIso } from '../../lib/time.js';
-import { publishToProject } from '../../realtime/publish.js';
+import { publishToProject, publishToProof } from '../../realtime/publish.js';
+import { versionUploaded } from '../workflow/service.js';
 import { projectFor } from '../projects/service.js';
 import { kindFor, proofDto, publishProof, sourceKey, versionDto } from '../proofs/service.js';
 import { classify } from '../render/sniff.js';
@@ -19,6 +20,8 @@ export const UPLOAD_ERRORS = {
   ai_no_pdf_compat:
     'This .ai file was saved without PDF compatibility. Save it again with “Create PDF Compatible File” turned on, then upload it.',
   gone: 'The proof or project for this upload no longer exists, or you no longer have access to it.',
+  locked:
+    'This proof was approved and locked, so it can’t take new versions. Ask a project manager to unlock it.',
 } as const;
 
 export interface FinalizeResult {
@@ -74,6 +77,14 @@ export async function finalizeUpload(
   } catch {
     return failUpload(ctx, row, file, 'gone');
   }
+  if (row.proof_id) {
+    const target = await ctx.db
+      .selectFrom('proofs')
+      .select('locked_at')
+      .where('id', '=', row.proof_id)
+      .executeTakeFirst();
+    if (target?.locked_at) return failUpload(ctx, row, file, 'locked');
+  }
 
   const now = nowIso();
   const isNewProof = !row.proof_id;
@@ -99,6 +110,9 @@ export async function finalizeUpload(
               owner_id: user.id,
               current_version_id: null,
               due_at: null,
+              on_new_version: 'restart_stage',
+              locked_at: null,
+              locked_by: null,
               created_at: now,
               updated_at: now,
             })
@@ -188,9 +202,10 @@ export async function finalizeUpload(
       proof: await proofDto(ctx, proofId),
     });
   } else {
-    await publishToProject(ctx, row.project_id, 'version.created', {
+    await publishToProof(ctx, { id: proofId, project_id: row.project_id }, 'version.created', {
       version: await versionDto(ctx, versionId),
     });
+    await versionUploaded(ctx, proofId, versionId, user.id);
     await publishProof(ctx, proofId, 'proof.updated');
   }
   return { error: null };

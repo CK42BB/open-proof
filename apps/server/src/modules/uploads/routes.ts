@@ -126,6 +126,12 @@ export function uploadRoutes(app: FastifyInstance, ctx: Ctx) {
         const pc = await proofFor(ctx, user, meta.proofId);
         if (!canEditProjectContent(pc.actor, pc.access))
           throw forbidden('You can’t add versions to this proof');
+        if (pc.proof.locked_at)
+          throw new HttpError(
+            423,
+            'locked',
+            'This proof was approved and locked. Ask a project manager to unlock it before adding a version.',
+          );
         projectId = pc.proof.project_id;
         proofId = pc.proof.id;
       } else {

@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Review loop (milestone M2):
+  - **Send for review** to teammates or any email address; unknown emails become guests. Rules: everyone, any one, decision maker only, or a number of approvals; optional due date and message.
+  - **Guests** review without an account: a single-use sign-in link opens the proof directly, with three short first-visit tips; "Reviewing as … Not you?"; request your own invitation. Guests never see internal comments or hidden teammates. A 6-digit email code confirms identity before deciding when the confirmation is older than 24 hours.
+  - **Share links** for proofs and folders, with comment, decide and download permissions, password, end date, visit counts, and immediate turn-off.
+  - **Decisions:** Approved, Approved with changes, Changes required, Not relevant, with a note; a confirmation when approving over open comments; status derived from the review and shown with icon and label; an append-only **decision record** with the version's SHA-256, time, open comments, and (for staff) email and IP. A new version reopens the review. Locked proofs and unlock with a reason.
+  - **Notifications:** a bell with mentions, replies, review requests, decisions, approvals and new versions; email (immediate for review requests and mentions, digest for the rest, quiet hours); Web Push on your devices; follow proofs; **My reviews** lists what waits for your decision, overdue first.
+  - **Mentions** in comments.
+  - **Compare** two versions side by side (synchronized), as an overlay with opacity, or with a swipe divider.
+  - **OpenChat** posts for review requests, changes required and approvals (per project, set by org admins).
+  - The guest-leak test suite: every API endpoint is crawled as six kinds of guest on every change.
 - `oproof seed-demo`: a fictional design studio with original demo artwork to explore an empty instance. `pnpm screenshots` and `pnpm marketing` regenerate the documentation images from it. New feature tour and user guide.
 - Proof core (milestone M1):
   - **Projects** with members (manager, contributor, viewer), nested folders, archive and delete.
@@ -23,3 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - REST API with a generated OpenAPI 3.1 document at `/api/v1/openapi.json`, and a WebSocket endpoint at `/api/v1/ws`.
 - Container image, Docker Compose setup with Caddy, health (`/healthz`) and readiness (`/readyz`) endpoints.
 - Brand corpus with generated design tokens and a `brand:check` lint that fails on color literals, hard-coded product names, banned words and low-contrast status colors.
+
+### Changed
+
+- Preview, tile and original-file requests no longer count against the general per-IP request limit (a deep-zoom session loads hundreds of tiles a minute).

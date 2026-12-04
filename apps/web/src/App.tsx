@@ -21,9 +21,43 @@ import { Setup } from './pages/Setup';
 import { AuthLayout } from './pages/AuthLayout';
 import { SettingsPage } from './settings/SettingsPage';
 import { TwoFactorGate } from './settings/TwoFactorGate';
+import { useGuest } from './lib/guest';
+import { GuestHome, GuestSignedOut, RedeemPage, SharePage } from './pages/Guest';
+import { MyReviews } from './pages/MyReviews';
 
 // The viewer (canvas, pdf.js glue) loads only when a proof is opened.
 const ProofView = lazy(() => import('./viewer/ProofView').then((m) => ({ default: m.ProofView })));
+const CompareView = lazy(() =>
+  import('./viewer/CompareView').then((m) => ({ default: m.CompareView })),
+);
+
+const viewerFallback = (
+  <main className="boot">
+    <Spinner label={t('Opening proof…')} />
+  </main>
+);
+
+/** The viewer routes, shared by internal people and guests (both outside the shell). */
+const viewerRoutes = [
+  <Route
+    key="proof"
+    path="/proofs/:id"
+    element={
+      <Suspense fallback={viewerFallback}>
+        <ProofView />
+      </Suspense>
+    }
+  />,
+  <Route
+    key="compare"
+    path="/proofs/:id/compare"
+    element={
+      <Suspense fallback={viewerFallback}>
+        <CompareView />
+      </Suspense>
+    }
+  />,
+];
 
 /** Only same-site paths are valid post-sign-in destinations (no open redirects). */
 export function safeReturnTo(v: string | null) {
@@ -32,6 +66,9 @@ export function safeReturnTo(v: string | null) {
 
 function Routed() {
   const { info, me, settings, loading, bootError, boot } = useStore();
+  const guest = useGuest((s) => s.me);
+  const guestChecked = useGuest((s) => s.checked);
+  const guestEnded = useGuest((s) => s.ended);
   const location = useLocation();
 
   useEffect(() => {
@@ -42,8 +79,15 @@ function Routed() {
         .getState()
         .load()
         .catch(() => {});
-    } else disconnectRealtime();
-  }, [me]);
+    } else if (guest) connectRealtime();
+    else disconnectRealtime();
+  }, [me, guest?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // No user session: is there a guest session (an external reviewer)?
+  useEffect(() => {
+    if (!loading && info && !info.setupRequired && !me && !guestChecked)
+      void useGuest.getState().load();
+  }, [loading, info, me, guestChecked]);
 
   if (loading && !info)
     return (
@@ -71,8 +115,31 @@ function Routed() {
 
   if (!me) {
     const returnTo = location.pathname + location.search;
+    const guestEntry = [
+      <Route key="r" path="/r/:proofId" element={<RedeemPage />} />,
+      <Route key="s" path="/s/:token" element={<SharePage />} />,
+      <Route key="out" path="/signed-out" element={<GuestSignedOut />} />,
+    ];
+    if (!guestChecked && !/^\/(r|s|login|invite|signed-out)\//.test(location.pathname + '/'))
+      return (
+        <main className="boot">
+          <Spinner label={t('Starting…')} />
+        </main>
+      );
+    if (guest)
+      return (
+        <Routes>
+          {guestEntry}
+          {viewerRoutes}
+          <Route path="/login" element={<Login />} />
+          <Route path="/" element={<GuestHome />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      );
+    if (guestEnded) return <GuestSignedOut ended />;
     return (
       <Routes>
+        {guestEntry}
         <Route path="/login" element={<Login />} />
         <Route path="/invite/:code" element={<Register />} />
         <Route
@@ -107,20 +174,9 @@ function Routed() {
       />
       <Route path="/setup" element={<Navigate to="/" replace />} />
       <Route path="/invite/:code" element={<Navigate to="/" replace />} />
-      <Route
-        path="/proofs/:id"
-        element={
-          <Suspense
-            fallback={
-              <main className="boot">
-                <Spinner label={t('Opening proof…')} />
-              </main>
-            }
-          >
-            <ProofView />
-          </Suspense>
-        }
-      />
+      <Route path="/r/:proofId" element={<RedeemPage />} />
+      <Route path="/s/:token" element={<SharePage />} />
+      {viewerRoutes}
       <Route
         path="*"
         element={
@@ -129,6 +185,8 @@ function Routed() {
               <Route path="/" element={<ProjectsHome />} />
               <Route path="/projects/:id" element={<ProjectPage />} />
               <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/settings/notifications" element={<SettingsPage />} />
+              <Route path="/reviews" element={<MyReviews />} />
               <Route path="/admin/*" element={<AdminPage />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
@@ -143,7 +201,10 @@ function Routed() {
 export function App() {
   const boot = useStore((s) => s.boot);
   useEffect(() => {
-    setUnauthorizedHandler(() => useStore.setState({ me: null, settings: null }));
+    setUnauthorizedHandler(() => {
+      if (useStore.getState().me) useStore.setState({ me: null, settings: null });
+      else useGuest.getState().end();
+    });
     setTwoFactorRequiredHandler(() => void useStore.getState().refreshMe());
     void boot();
   }, [boot]);

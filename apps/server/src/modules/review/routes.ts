@@ -1,52 +1,156 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Threads, comments and carry-forward endpoints (PRD §6.6).
+// Threads, comments and carry-forward endpoints (PRD §6.6). Guests reach the read, start-thread,
+// reply and own-comment routes; everything is decided by the caller's proof grant, and internal
+// threads simply don't exist for guests (404).
 import type { FastifyInstance } from 'fastify';
 import {
   canCarryForward,
-  canComment,
-  canDeleteComment,
-  canEditComment,
-  canEditThread,
+  canCommentOn,
+  canDeleteCommentAs,
+  canEditOwnComment,
+  canTriageThreads,
   CarryForwardInput,
   CreateCommentInput,
   CreateThreadInput,
+  seesInternal,
   UpdateCommentInput,
   UpdateThreadInput,
   type CarryItem,
   type Comment,
   type Thread,
+  type ThreadVisibility,
 } from '@opensuite/proof-shared';
 import type { Ctx } from '../../context.js';
-import { forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { ulid } from '../../lib/ids.js';
+import type { Principal } from '../../lib/principal.js';
 import { route } from '../../lib/route.js';
 import { nowIso } from '../../lib/time.js';
-import { publishToProject } from '../../realtime/publish.js';
+import { publishToProof } from '../../realtime/publish.js';
 import { audit } from '../admin/audit.js';
-import { proofFor, versionFor } from '../proofs/service.js';
+import { notifyPeople, type PrincipalRef } from '../notifications/service.js';
+import { proofAccess, versionAccess, type ProofAccess } from '../proofs/access.js';
+import { logLinkEvent } from '../sharing/service.js';
+import { peopleOn } from '../workflow/routes.js';
+import { publishReview } from '../workflow/service.js';
 import {
   applyCarry,
   carryItems,
   createThread,
   listThreads,
   publishConversation,
+  publishThread,
   setStatus,
+  threadAccess,
   threadDto,
-  threadFor,
   toComment,
 } from './service.js';
 
-const commentRef = (deleted: string | null, authorId: string) => ({ authorId, deleted: !!deleted });
+const isOrgAdmin = (p: Principal) =>
+  p.type === 'user' && (p.user.role === 'owner' || p.user.role === 'admin');
+
+function commentDenied(pa: ProofAccess, visibility: ThreadVisibility) {
+  if (pa.grant.archived) return forbidden('This project is archived');
+  if (pa.grant.locked)
+    return forbidden('This proof is approved and locked, so it can’t take new comments');
+  if (pa.principal.type === 'guest' && visibility === 'internal')
+    return forbidden('Guests can only post comments everyone can see');
+  if (pa.principal.type === 'guest' && pa.grant.link && !pa.grant.verified)
+    return forbidden('Confirm your email address before you comment');
+  return forbidden('You can view this proof but not comment on it');
+}
 
 export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
+  /** Check mentions against what the author may see; internal threads can't mention guests. */
+  async function checkMentions(
+    pa: ProofAccess,
+    visibility: ThreadVisibility,
+    mentions: PrincipalRef[],
+  ) {
+    if (!mentions.length) return [];
+    const visible = new Set((await peopleOn(ctx, pa)).map((p) => `${p.type}:${p.id}`));
+    for (const m of mentions) {
+      if (!visible.has(`${m.type}:${m.id}`))
+        throw badRequest('You can only mention people on this proof');
+      if (visibility === 'internal' && m.type === 'guest')
+        throw badRequest('Guests can’t see internal comments, so they can’t be mentioned in one');
+    }
+    return mentions;
+  }
+
+  /** Mentions (sent at once) and replies (to others in the conversation, via the digest). */
+  async function notifyComment(
+    pa: ProofAccess,
+    rootId: string,
+    visibility: ThreadVisibility,
+    commentId: string,
+    body: string,
+    mentions: PrincipalRef[],
+    isReply: boolean,
+  ) {
+    const actor = { type: pa.principal.type, id: pa.principal.id };
+    const name =
+      pa.principal.type === 'user'
+        ? pa.principal.user.display_name
+        : (pa.principal.guest?.name ?? 'A reviewer');
+    const text = body.length > 140 ? `${body.slice(0, 139)}…` : body;
+    const url = `/proofs/${pa.proof.id}?thread=${rootId}`;
+    if (mentions.length) {
+      await ctx.db
+        .insertInto('comment_mentions')
+        .values(
+          mentions.map((m) => ({
+            comment_id: commentId,
+            principal_type: m.type,
+            principal_id: m.id,
+          })),
+        )
+        .onConflict((oc) => oc.doNothing())
+        .execute();
+      await notifyPeople(ctx, mentions, {
+        kind: 'mention',
+        proofId: pa.proof.id,
+        threadId: rootId,
+        actor,
+        title: `${name} mentioned you on ${pa.proof.name}`,
+        text,
+        url,
+        urgent: true,
+      });
+    }
+    if (!isReply) return;
+    let q = ctx.db
+      .selectFrom('comments')
+      .select(['author_type', 'author_id'])
+      .distinct()
+      .where('thread_id', '=', rootId)
+      .where('deleted_at', 'is', null);
+    if (visibility !== 'everyone') q = q.where('author_type', '=', 'user');
+    const mentioned = new Set(mentions.map((m) => `${m.type}:${m.id}`));
+    const others = (await q.execute())
+      .map((r) => ({ type: r.author_type as PrincipalRef['type'], id: r.author_id }))
+      .filter((r) => !mentioned.has(`${r.type}:${r.id}`));
+    await notifyPeople(ctx, others, {
+      kind: 'reply',
+      proofId: pa.proof.id,
+      threadId: rootId,
+      actor,
+      title: `${name} replied on ${pa.proof.name}`,
+      text,
+      url,
+      urgent: false,
+    });
+  }
+
   route(app, ctx, {
     method: 'GET',
     url: '/versions/:id/threads',
-    summary: 'Threads on a version, with their comments',
+    summary: 'Threads on a version, with their comments (guests: only everyone-visible threads)',
     tags: ['review'],
-    handler: async ({ params, user }): Promise<{ items: Thread[] }> => {
-      const vc = await versionFor(ctx, user, params.id!);
-      return { items: await listThreads(ctx, vc.version.id) };
+    guests: true,
+    handler: async ({ params, principal }): Promise<{ items: Thread[] }> => {
+      const vc = await versionAccess(ctx, principal, params.id!);
+      return { items: await listThreads(ctx, vc.version.id, seesInternal(vc.grant)) };
     },
   });
 
@@ -55,17 +159,36 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
     url: '/versions/:id/threads',
     summary: 'Start a thread: a pin or a shape on a page, or a general comment',
     tags: ['review'],
+    guests: true,
     body: CreateThreadInput,
     rateLimit: { max: 120, timeWindow: '1 minute' },
-    handler: async ({ params, body, user }): Promise<Thread> => {
-      const vc = await versionFor(ctx, user, params.id!);
-      if (!canComment(vc.actor, vc.access))
-        throw forbidden(
-          vc.access.archived
-            ? 'This project is archived'
-            : 'You can view this proof but not comment on it',
-        );
-      return createThread(ctx, user, vc.version, vc.proof.project_id, body);
+    handler: async ({ params, body, principal, ip }): Promise<Thread> => {
+      const vc = await versionAccess(ctx, principal, params.id!);
+      if (!canCommentOn(vc.grant, body.visibility)) throw commentDenied(vc, body.visibility);
+      const mentions = await checkMentions(vc, body.visibility, body.mentions);
+      const thread = await createThread(
+        ctx,
+        { type: principal.type, id: principal.id },
+        vc.version,
+        vc.proof,
+        body,
+      );
+      if (principal.type === 'guest' && principal.link)
+        await logLinkEvent(ctx, principal.link.id, 'comment', {
+          guestId: principal.id,
+          proofId: vc.proof.id,
+          ip,
+        });
+      await notifyComment(
+        vc,
+        thread.rootId,
+        body.visibility,
+        thread.comments[0]!.id,
+        body.body,
+        mentions,
+        false,
+      );
+      return thread;
     },
   });
 
@@ -75,16 +198,33 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
     summary: 'Resolve or reopen a thread, change its visibility, color or position',
     tags: ['review'],
     body: UpdateThreadInput,
-    handler: async ({ params, body, user }): Promise<Thread> => {
-      const tc = await threadFor(ctx, user, params.id!);
+    handler: async ({ params, body, principal, user }): Promise<Thread> => {
+      const tc = await threadAccess(ctx, principal, params.id!);
       const editsPlacement =
         body.visibility !== undefined ||
         body.at !== undefined ||
         body.shape !== undefined ||
         body.color !== undefined;
-      if (!canComment(tc.actor, tc.access)) throw forbidden();
-      if (editsPlacement && !canEditThread(tc.actor, { authorId: tc.thread.author_id }, tc.access))
+      if (!canTriageThreads(tc.grant)) throw forbidden();
+      if (
+        editsPlacement &&
+        !(tc.thread.author_type === 'user' && tc.thread.author_id === user.id) &&
+        tc.grant.projectRole !== 'manager'
+      )
         throw forbidden('Only the author or a project manager can change this thread');
+      if (body.visibility === 'internal' && tc.thread.visibility === 'everyone') {
+        // A conversation a guest took part in can't be hidden from them.
+        const guestComment = await ctx.db
+          .selectFrom('comments')
+          .select('id')
+          .where('thread_id', '=', tc.thread.root_id)
+          .where('author_type', '=', 'guest')
+          .executeTakeFirst();
+        if (guestComment)
+          throw forbidden(
+            'A guest has commented in this thread, so it has to stay visible to everyone',
+          );
+      }
       const patch: Record<string, string | number | null> = {};
       if (body.at) {
         patch.anchor_x = body.at.x;
@@ -109,11 +249,14 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
           .execute();
       if (body.status !== undefined && body.status !== tc.thread.status)
         await setStatus(ctx, tc.thread.root_id, body.status, user.id);
-      if (body.status !== undefined || body.visibility !== undefined)
-        await publishConversation(ctx, tc.proof.project_id, tc.thread.root_id);
-      else if (Object.keys(patch).length) {
-        const thread = await threadDto(ctx, tc.thread.id);
-        await publishToProject(ctx, tc.proof.project_id, 'thread.updated', { thread });
+      if (body.status !== undefined || body.visibility !== undefined) {
+        await publishConversation(ctx, tc.proof, tc.thread.root_id, {
+          hiddenFromGuests: body.visibility === 'internal' && tc.thread.visibility === 'everyone',
+        });
+        // Open-comment counts feed the decision guard and the review panel.
+        await publishReview(ctx, tc.proof.id);
+      } else if (Object.keys(patch).length) {
+        await publishThread(ctx, tc.proof, 'thread.updated', await threadDto(ctx, tc.thread.id));
       }
       return threadDto(ctx, tc.thread.id);
     },
@@ -124,15 +267,19 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
     url: '/threads/:id/comments',
     summary: 'Reply to a thread',
     tags: ['review'],
+    guests: true,
     body: CreateCommentInput,
     rateLimit: { max: 240, timeWindow: '1 minute' },
-    handler: async ({ params, body, user }): Promise<Comment> => {
-      const tc = await threadFor(ctx, user, params.id!);
-      if (!canComment(tc.actor, tc.access)) throw forbidden();
+    handler: async ({ params, body, principal, ip }): Promise<Comment> => {
+      const tc = await threadAccess(ctx, principal, params.id!);
+      const visibility = tc.thread.visibility as ThreadVisibility;
+      if (!canCommentOn(tc.grant, visibility)) throw commentDenied(tc, visibility);
+      const mentions = await checkMentions(tc, visibility, body.mentions);
       const row = {
         id: ulid(),
         thread_id: tc.thread.root_id,
-        author_id: user.id,
+        author_type: principal.type,
+        author_id: principal.id,
         body: body.body,
         edited_at: null,
         deleted_at: null,
@@ -146,20 +293,28 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
           .set({ ghost: 0 })
           .where('id', '=', tc.thread.id)
           .execute();
-        await publishToProject(ctx, tc.proof.project_id, 'thread.updated', {
-          thread: await threadDto(ctx, tc.thread.id),
-        });
+        await publishThread(ctx, tc.proof, 'thread.updated', await threadDto(ctx, tc.thread.id));
       }
       const comment = toComment(row);
-      await publishToProject(ctx, tc.proof.project_id, 'comment.created', {
-        comment,
-        proofId: tc.proof.id,
-      });
+      await publishToProof(
+        ctx,
+        tc.proof,
+        'comment.created',
+        { comment, proofId: tc.proof.id },
+        { internalOnly: visibility !== 'everyone' },
+      );
+      if (principal.type === 'guest' && principal.link)
+        await logLinkEvent(ctx, principal.link.id, 'comment', {
+          guestId: principal.id,
+          proofId: tc.proof.id,
+          ip,
+        });
+      await notifyComment(tc, tc.thread.root_id, visibility, row.id, body.body, mentions, true);
       return comment;
     },
   });
 
-  async function commentFor(id: string, userId: Parameters<typeof proofFor>[1]) {
+  async function commentAccess(id: string, principal: Principal) {
     const c = await ctx.db
       .selectFrom('comments')
       .selectAll()
@@ -168,14 +323,16 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!c) throw notFound('Comment');
     const root = await ctx.db
       .selectFrom('threads')
-      .select('proof_id')
+      .select(['proof_id', 'visibility'])
       .where('id', '=', c.thread_id)
       .executeTakeFirst();
     if (!root) throw notFound('Comment');
-    const pc = await proofFor(ctx, userId, root.proof_id).catch(() => {
+    const pa = await proofAccess(ctx, principal, root.proof_id).catch(() => {
       throw notFound('Comment');
     });
-    return { c, pc };
+    if (root.visibility !== 'everyone' && !seesInternal(pa.grant)) throw notFound('Comment');
+    const mine = c.author_type === principal.type && c.author_id === principal.id;
+    return { c, pa, mine, visibility: root.visibility as ThreadVisibility };
   }
 
   route(app, ctx, {
@@ -183,10 +340,11 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
     url: '/comments/:id',
     summary: 'Edit your comment (earlier text is kept; the comment shows as edited)',
     tags: ['review'],
+    guests: true,
     body: UpdateCommentInput,
-    handler: async ({ params, body, user }): Promise<Comment> => {
-      const { c, pc } = await commentFor(params.id!, user);
-      if (!canEditComment(pc.actor, commentRef(c.deleted_at, c.author_id), pc.access))
+    handler: async ({ params, body, principal }): Promise<Comment> => {
+      const { c, pa, mine, visibility } = await commentAccess(params.id!, principal);
+      if (!canEditOwnComment(pa.grant, { mine, deleted: !!c.deleted_at }, visibility))
         throw forbidden('You can only edit your own comments');
       const now = nowIso();
       await ctx.db.transaction().execute(async (trx) => {
@@ -201,10 +359,13 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
           .execute();
       });
       const comment = toComment({ ...c, body: body.body, edited_at: now });
-      await publishToProject(ctx, pc.proof.project_id, 'comment.updated', {
-        comment,
-        proofId: pc.proof.id,
-      });
+      await publishToProof(
+        ctx,
+        pa.proof,
+        'comment.updated',
+        { comment, proofId: pa.proof.id },
+        { internalOnly: visibility !== 'everyone' },
+      );
       return comment;
     },
   });
@@ -214,9 +375,17 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
     url: '/comments/:id',
     summary: 'Delete a comment (a "deleted" marker stays so the conversation still reads)',
     tags: ['review'],
-    handler: async ({ params, user, ip }) => {
-      const { c, pc } = await commentFor(params.id!, user);
-      if (!canDeleteComment(pc.actor, commentRef(c.deleted_at, c.author_id), pc.access))
+    guests: true,
+    handler: async ({ params, principal, ip }) => {
+      const { c, pa, mine, visibility } = await commentAccess(params.id!, principal);
+      if (
+        !canDeleteCommentAs(
+          pa.grant,
+          { mine, deleted: !!c.deleted_at },
+          visibility,
+          isOrgAdmin(principal),
+        )
+      )
         throw forbidden('You can only delete your own comments');
       const now = nowIso();
       await ctx.db.transaction().execute(async (trx) => {
@@ -230,19 +399,22 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
           .where('id', '=', c.id)
           .execute();
       });
-      if (c.author_id !== user.id)
+      if (!mine)
         await audit(ctx, {
-          actorId: user.id,
+          actorId: principal.type === 'user' ? principal.id : null,
           action: 'comment.delete',
           targetType: 'comment',
           targetId: c.id,
           ip,
         });
       const comment = toComment({ ...c, body: '', deleted_at: now });
-      await publishToProject(ctx, pc.proof.project_id, 'comment.updated', {
-        comment,
-        proofId: pc.proof.id,
-      });
+      await publishToProof(
+        ctx,
+        pa.proof,
+        'comment.updated',
+        { comment, proofId: pa.proof.id },
+        { internalOnly: visibility !== 'everyone' },
+      );
     },
   });
 
@@ -253,13 +425,14 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
     tags: ['review'],
     handler: async ({
       params,
-      user,
+      principal,
     }): Promise<{
       fromVersionId: string | null;
       fromNumber: number | null;
       items: CarryItem[];
     }> => {
-      const vc = await versionFor(ctx, user, params.id!);
+      const vc = await versionAccess(ctx, principal, params.id!);
+      if (!seesInternal(vc.grant)) throw notFound('Version');
       return carryItems(ctx, vc.version);
     },
   });
@@ -270,13 +443,20 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
     summary: 'Carry, resolve or leave behind each open thread from the previous version',
     tags: ['review'],
     body: CarryForwardInput,
-    handler: async ({ params, body, user }) => {
-      const vc = await versionFor(ctx, user, params.id!);
-      if (!canCarryForward(vc.actor, { uploadedBy: vc.version.uploaded_by }, vc.access))
+    handler: async ({ params, body, user, principal }) => {
+      const vc = await versionAccess(ctx, principal, params.id!);
+      if (
+        !vc.projectAccess ||
+        !canCarryForward(
+          { id: user.id, role: user.role as never, deactivated: !!user.deactivated_at },
+          { uploadedBy: vc.version.uploaded_by },
+          vc.projectAccess,
+        )
+      )
         throw forbidden(
           'Only the person who uploaded this version or a project manager can do this',
         );
-      return applyCarry(ctx, user, vc.version, vc.proof.project_id, body.items);
+      return applyCarry(ctx, user.id, vc.version, vc.proof, body.items);
     },
   });
 }

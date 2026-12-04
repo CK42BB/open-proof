@@ -8,6 +8,7 @@ import type { SettingsStore } from './modules/admin/settings.js';
 import type { RouteDoc } from './lib/route.js';
 import type { Storage } from './modules/files/storage.js';
 import type { RenderQueue } from './modules/render/queue.js';
+import type { Tasks } from './lib/tasks.js';
 
 export interface Ctx {
   config: Config;
@@ -20,4 +21,5 @@ export interface Ctx {
   routeDocs: RouteDoc[];
   storage: Storage;
   renders: RenderQueue;
+  tasks: Tasks;
 }

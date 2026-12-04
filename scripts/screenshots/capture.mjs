@@ -2,7 +2,7 @@
 // Captures the documentation screenshots from a real server filled with the demo studio.
 // Usage: pnpm build && pnpm screenshots   (writes docs/images/screenshots/*.png)
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
@@ -27,6 +27,8 @@ async function startServer() {
     PORT: String(PORT),
     [`${P}PUBLIC_URL`]: `http://localhost:${PORT}`,
     [`${P}LOG_LEVEL`]: 'warn',
+    // Mail goes to <data>/outbox.jsonl, so a guest can arrive the way they would by email.
+    SMTP_URL: 'outbox:',
   };
   execFileSync('node', [CLI, 'seed-demo', '--password', PASSWORD], { env, stdio: 'inherit' });
   const proc = spawn('node', [SERVER], { env, stdio: 'inherit' });
@@ -38,10 +40,10 @@ async function startServer() {
     }
     await sleep(200);
   }
-  return () => (proc.kill(), rmSync(dir, { recursive: true, force: true }));
+  return { dir, stop: () => (proc.kill(), rmSync(dir, { recursive: true, force: true })) };
 }
 
-const stop = await startServer();
+const { dir: dataDir, stop } = await startServer();
 const browser = await chromium.launch();
 const base = `http://localhost:${PORT}`;
 
@@ -126,6 +128,48 @@ try {
   for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
   await page.keyboard.press('ArrowDown');
   await shot(page, 'keyboard');
+
+  // The review panel on the poster: who's deciding, and the decision record with hashes.
+  await openProof(page, 'Tidewell', 'Print', 'Spring launch poster');
+  await page.getByRole('button', { name: 'Review', exact: true }).click();
+  await page.locator('.decision-record .record').first().waitFor();
+  await shot(page, 'review');
+
+  // Compare v1 and v2 with the swipe divider.
+  await page.getByRole('link', { name: 'Compare' }).click();
+  await page.locator('label', { hasText: 'Swipe' }).click();
+  await page.locator('canvas').first().waitFor();
+  await shot(page, 'compare');
+
+  // A guest on a phone: invite someone and follow the link from their email.
+  const proofId = new URL(page.url()).pathname.split('/')[2];
+  const r = await page.request.post(`${base}/api/v1/proofs/${proofId}/participants`, {
+    headers: { [product.csrfHeader]: '1' },
+    data: { reviewers: [{ email: 'kai@tidewell.example', name: 'Kai Brennan' }] },
+  });
+  if (!r.ok()) throw new Error(`invite failed: ${r.status()}`);
+  await sleep(500);
+  const mail = readFileSync(path.join(dataDir, 'outbox.jsonl'), 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l))
+    .filter((m) => m.to === 'kai@tidewell.example')
+    .at(-1);
+  const link = /(http\S+#k=[\w-]+)/.exec(mail.text)[1];
+  const guestCtx = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+  });
+  const guest = await guestCtx.newPage();
+  await guest.goto(link);
+  await guest.locator('.stage').waitFor();
+  await guest.getByRole('dialog', { name: /anywhere on the design/ }).waitFor();
+  await shot(guest, 'guest-tips');
+  await guest.getByRole('button', { name: 'Skip' }).click();
+  await shot(guest, 'guest');
+  await guestCtx.close();
 
   await page.goto(`${base}/admin/people`);
   await shot(page, 'admin');

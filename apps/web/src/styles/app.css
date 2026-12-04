@@ -813,3 +813,40 @@ input[aria-invalid='true'] {
   gap: var(--space-2);
   padding: 0 var(--space-5) var(--space-4);
 }
+
+/* External reviewers: an outline ring plus the "Guest" label (brand §4). */
+.avatar-guest {
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 3.5px var(--text-soft);
+}
+.tag-guest {
+  border: 1px solid var(--border-strong);
+  color: var(--text-soft);
+}
+
+/* Proof status (PRD D-5): icon + label, status color on the icon only. */
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-soft);
+}
+.status-chip svg {
+  flex: none;
+}
+.status-chip.s-draft svg {
+  color: var(--status-draft);
+}
+.status-chip.s-in_review svg {
+  color: var(--status-in-review);
+}
+.status-chip.s-changes_required svg {
+  color: var(--status-changes-required);
+}
+.status-chip.s-approved_with_changes svg {
+  color: var(--status-approved-with-changes);
+}
+.status-chip.s-approved svg {
+  color: var(--status-approved);
+}

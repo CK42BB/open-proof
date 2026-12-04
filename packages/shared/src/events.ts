@@ -1,11 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Realtime WebSocket protocol. Server → client frames are `ServerEvent`,
 // client → server frames are `ClientFrame`. Envelope matches Chat: {type, seq, data}.
-// See docs/api/realtime.md. Decision and guest events arrive in M2.
-import type { Comment, Folder, Project, Proof, Thread, User, Version } from './entities.js';
+// See docs/api/realtime.md. Guest connections receive only events for proofs in their scope, never internal threads.
+import type {
+  Comment,
+  DecisionRecord,
+  Folder,
+  Notification,
+  Project,
+  Proof,
+  ReviewState,
+  Thread,
+  User,
+  Version,
+} from './entities.js';
 
 export interface ServerEventMap {
-  hello: { connectionId: string; serverTime: string; userId: string };
+  /** `userId` is the guest id on a guest connection. */
+  hello: { connectionId: string; serverTime: string; userId: string; principal: 'user' | 'guest' };
   'user.created': { user: User };
   'user.updated': { user: User };
   'settings.updated': Record<string, never>;
@@ -30,6 +42,12 @@ export interface ServerEventMap {
   'thread.deleted': { threadId: string; proofId: string; versionId: string };
   'comment.created': { comment: Comment; proofId: string };
   'comment.updated': { comment: Comment; proofId: string };
+  // Review loop (M2). Review state is recomputed per receiver (guests get the guest view).
+  'review.updated': { review: ReviewState };
+  'decision.created': { decision: DecisionRecord };
+  notification: { notification: Notification };
+  /** A guest's access ended (link revoked or expired, removed from the review). */
+  'access.revoked': { proofId: string | null };
 }
 
 export type ServerEventType = keyof ServerEventMap;

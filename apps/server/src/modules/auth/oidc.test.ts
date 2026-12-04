@@ -174,6 +174,7 @@ describe('OIDC single sign-on', () => {
   it('rejects a callback without the matching state cookie, and open redirects', async () => {
     const browser = new Client(srv);
     const start = await browser.get('/auth/oidc/start?returnTo=//evil.test');
+    browser.jar.clear(); // the callback arrives without the state cookie
     const cb = await browser.get(idp.approve(String(start.raw.headers.location)));
     expect(String(cb.raw.headers.location)).toMatch(/^\/login\?error=/);
 

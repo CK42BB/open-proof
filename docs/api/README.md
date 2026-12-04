@@ -39,6 +39,19 @@ Unfinished uploads are removed after 24 hours.
 - `GET /versions/:id/source` downloads the original (always as an attachment, with `Range` support).
 - Preview, thumbnail, Deep Zoom and text-layer URLs come from `version.pages[]`. They're immutable and private; cache them.
 
+## Review loop
+
+- `POST /proofs/:id/review` sends a proof for review: `{ reviewers: [{ userId } | { email, name? }], rule, quorumN?, dueAt?, message? }`. Unknown emails become guests. When the server can't send email, the response's `links` holds a sign-in link per guest to send by hand.
+- `GET /proofs/:id/review` is the review as the caller sees it, including `me.blocker` (why you can't decide now, or `null`) and your capabilities.
+- `POST /proofs/:id/decisions` `{ versionId, decision, note?, confirmOpenComments? }`. Approving while comments are open returns `409 open_comments` with `details.count`; send the count back as `confirmOpenComments` to confirm. Deciding on an older version returns `409 stale_version`.
+- `GET /proofs/:id/decisions` is the append-only decision record (internal callers see email, IP and browser).
+- `POST /share-links`, `PATCH /share-links/:id` (`{ revoked: true }` turns a link off), `GET /share-links/:id/events`.
+- `GET /me/reviews`, `GET /notifications`, `POST /notifications/read`, `PUT /proofs/:id/follow`, `POST /push/subscribe`.
+
+### Guests
+
+Routes that guests can call are marked `x-guests: true` in the OpenAPI document. Guests authenticate with a guest session cookie from `POST /guest/redeem { code }` (the code from `/r/<proofId>#k=<code>`) or `POST /share/open { token, password? }`. `GET /guest/me` says who the session is and which proofs it can open; `POST /guest/identify` and `POST /guest/verify` confirm an email with a 6-digit code. Everything else answers `401` to guests, and anything outside their scope is `404`.
+
 ## Example
 
 ```sh

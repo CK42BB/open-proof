@@ -4,6 +4,8 @@
 // Adapted from Chat apps/web/src/lib/realtime.ts @ 6faa2f5.
 import type { ServerEvent } from '@opensuite/proof-shared';
 import { useDirectory } from './directory';
+import { useGuest } from './guest';
+import { handleNotificationEvent, useNotifications } from './notifications';
 import { setRenderProgress, useProjects } from './projects';
 import { useReview } from './review';
 import { useStore } from './store';
@@ -37,7 +39,8 @@ function handle(ev: ServerEvent) {
       break;
     case 'session.revoked':
       wanted = false;
-      useStore.setState({ me: null, settings: null });
+      if (s.me) useStore.setState({ me: null, settings: null });
+      else useGuest.getState().end();
       break;
     case 'project.created':
     case 'project.updated':
@@ -80,8 +83,27 @@ function handle(ev: ServerEvent) {
       r.removeThread(ev.data.threadId);
       break;
     case 'comment.created':
-    case 'comment.updated':
+    case 'comment.updated': {
       r.upsertComment(ev.data.comment);
+      const c = ev.data.comment;
+      // A new author (a guest who just joined): fetch their name.
+      if (ev.data.proofId === r.proofId && !r.people[`${c.authorType}:${c.authorId}`])
+        void r.loadPeople().catch(() => {});
+      break;
+    }
+    case 'notification':
+      handleNotificationEvent(ev.data.notification);
+      break;
+    case 'review.updated':
+      r.setReview(ev.data.review);
+      break;
+    case 'decision.created':
+      r.addDecision(ev.data.decision);
+      if (!r.people[`${ev.data.decision.principalType}:${ev.data.decision.principalId}`])
+        void r.loadPeople().catch(() => {});
+      break;
+    case 'access.revoked':
+      if (!ev.data.proofId || ev.data.proofId === r.proofId) void useGuest.getState().load();
       break;
   }
   for (const fn of listeners) fn(ev);
@@ -89,9 +111,15 @@ function handle(ev: ServerEvent) {
 
 function resync() {
   const p = useProjects.getState();
-  void p.loadProjects().catch(() => {});
-  for (const id of Object.keys(p.proofs)) void p.loadProofs(id).catch(() => {});
-  for (const id of Object.keys(p.details)) void p.loadProject(id).catch(() => {});
+  if (useStore.getState().me) {
+    void useNotifications
+      .getState()
+      .load()
+      .catch(() => {});
+    void p.loadProjects().catch(() => {});
+    for (const id of Object.keys(p.proofs)) void p.loadProofs(id).catch(() => {});
+    for (const id of Object.keys(p.details)) void p.loadProject(id).catch(() => {});
+  } else void useGuest.getState().load();
   void useReview
     .getState()
     .reload()

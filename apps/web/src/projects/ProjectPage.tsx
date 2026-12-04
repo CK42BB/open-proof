@@ -9,6 +9,7 @@ import {
   FileText,
   Folder as FolderIcon,
   FolderPlus,
+  Share2,
   MessageSquare,
   MoreHorizontal,
   Upload,
@@ -25,10 +26,22 @@ import { api, ApiError, errorMessage } from '../lib/api';
 import { fullTime, relativeTime } from '../lib/format';
 import { plural, t } from '../lib/i18n';
 import { useProjects } from '../lib/projects';
+import { brand } from '@opensuite/brand';
 import { toast, toastError, useStore } from '../lib/store';
+import { StatusChip } from '../components/StatusChip';
+import { ShareDialog } from '../viewer/ShareDialog';
+import '../viewer/review.css';
 import { ACCEPT, useUploads } from '../lib/uploads';
 import { RenderState } from '../components/RenderState';
-import { Alert, EmptyState, Field, Modal, Spinner, useTitle } from '../components/ui';
+import {
+  Alert,
+  ConfirmDialog,
+  EmptyState,
+  Field,
+  Modal,
+  Spinner,
+  useTitle,
+} from '../components/ui';
 import { NotFound } from '../pages/Home';
 import { MembersModal } from './MembersModal';
 import { onEvent } from '../lib/realtime';
@@ -47,9 +60,9 @@ export function ProjectPage() {
   const detail = useProjects((s) => s.details[id]);
   const proofs = useProjects((s) => s.proofs[id]);
   const [error, setError] = useState<unknown>(null);
-  const [dialog, setDialog] = useState<null | 'folder' | 'members' | 'settings' | { proof: Proof }>(
-    null,
-  );
+  const [dialog, setDialog] = useState<
+    null | 'folder' | 'members' | 'settings' | 'share' | { proof: Proof }
+  >(null);
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const addUploads = useUploads((s) => s.add);
@@ -181,6 +194,11 @@ export function ProjectPage() {
           <h1>{path.at(-1)?.name ?? project.name}</h1>
           {!path.length && project.description && <p className="muted">{project.description}</p>}
         </div>
+        {canEdit && folderId && (
+          <button type="button" className="btn" onClick={() => setDialog('share')}>
+            <Share2 size={16} strokeWidth={1.75} aria-hidden="true" /> {t('Share folder')}
+          </button>
+        )}
         {canEdit && (
           <>
             <button type="button" className="btn" onClick={() => setDialog('folder')}>
@@ -303,6 +321,9 @@ export function ProjectPage() {
       <div className="sr-only" aria-live="polite" key={announce.n}>
         {announce.text}
       </div>
+      {dialog === 'share' && folderId && (
+        <ShareDialog folderId={folderId} onClose={() => setDialog(null)} />
+      )}
       {dialog === 'folder' && (
         <NewFolderModal projectId={id} parentId={folderId} onClose={() => setDialog(null)} />
       )}
@@ -357,6 +378,7 @@ function ProofCard({ proof, onEdit }: { proof: Proof; onEdit?: () => void }) {
           )}
         </div>
         <div className="row wrap small muted">
+          {proof.status !== 'draft' && <StatusChip status={proof.status} size="sm" />}
           {v && <span className="tag">{t('v{n}', { n: v.number })}</span>}
           {proof.openThreadCount > 0 && (
             <span
@@ -543,6 +565,9 @@ function EditProofModal({
 }
 
 function ProjectSettingsModal({ project, onClose }: { project: Project; onClose: () => void }) {
+  const orgAdmin = useStore((s) => !!s.me && (s.me.role === 'owner' || s.me.role === 'admin'));
+  const [chatUrl, setChatUrl] = useState('');
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const navigate = useNavigate();
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description);
@@ -644,6 +669,64 @@ function ProjectSettingsModal({ project, onClose }: { project: Project; onClose:
               'Archiving makes the project read-only and hides it from inboxes. You can unarchive it at any time.',
             )}
           </p>
+          {orgAdmin && (
+            <fieldset className="stack-tight">
+              <legend>{t('Post to {chat}', { chat: brand.products.chat.name })}</legend>
+              <p className="small muted">
+                {project.chatConnected
+                  ? t('Review requests, changes and approvals are posted to a Chat channel.')
+                  : t(
+                      'Paste a Chat channel’s incoming-webhook URL to post review requests, changes and approvals there.',
+                    )}
+              </p>
+              <div className="row">
+                <input
+                  aria-label={t('Chat webhook URL')}
+                  type="url"
+                  className="grow"
+                  value={chatUrl}
+                  placeholder={
+                    project.chatConnected
+                      ? t('Connected. Paste a new URL to change it.')
+                      : 'https://'
+                  }
+                  onChange={(e) => setChatUrl(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={!chatUrl}
+                  onClick={() => void patch({ chatWebhookUrl: chatUrl }).then(() => setChatUrl(''))}
+                >
+                  {t('Connect')}
+                </button>
+                {project.chatConnected && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => void patch({ chatWebhookUrl: '' })}
+                  >
+                    {t('Disconnect')}
+                  </button>
+                )}
+              </div>
+              {confirmDisconnect && (
+                <ConfirmDialog
+                  title={t('Disconnect {name} from Chat?', { name: project.name })}
+                  confirmLabel={t('Disconnect')}
+                  onCancel={() => setConfirmDisconnect(false)}
+                  onConfirm={() => {
+                    setConfirmDisconnect(false);
+                    void patch({ chatWebhookUrl: '' });
+                  }}
+                >
+                  {t(
+                    'Review requests and approvals stop posting to the channel. You can connect it again with the webhook URL.',
+                  )}
+                </ConfirmDialog>
+              )}
+            </fieldset>
+          )}
         </form>
       )}
     </Modal>

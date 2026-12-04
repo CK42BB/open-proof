@@ -4,6 +4,7 @@ export * from './schemas.js';
 export * from './events.js';
 export * from './permissions.js';
 export * from './geometry.js';
+export * from './workflow.js';
 
 export const VERSION = '0.1.0';
 export const API_PREFIX = '/api/v1';

@@ -4,11 +4,12 @@ Every Claude Code session reads this first and updates it last. Newest entries a
 
 ## Current state
 
-| Stream | Milestone | State                              |
-| ------ | --------- | ---------------------------------- |
-| Proof  | M0        | done (CI green)                    |
-| Proof  | M1        | done (CI green, merged 2026-12-03) |
-| Proof  | M2        | not started                        |
+| Stream | Milestone | State                                |
+| ------ | --------- | ------------------------------------ |
+| Proof  | M0        | done (CI green)                      |
+| Proof  | M1        | done (CI green, merged 2026-12-03)   |
+| Proof  | M2        | done locally; PR open, CI to confirm |
+| Proof  | M3        | not started                          |
 
 ## Decisions needed from the owner
 
@@ -19,6 +20,7 @@ Every Claude Code session reads this first and updates it last. Newest entries a
 - [ ] **Brand corpus: dark-mode button contrast.** White text on dark `--brand` (`#7d70ff`) is about 4.0:1, under WCAG AA 4.5:1 for 15 px text. Proposed fix: add `"brand-contrast": "#121019"` to `tokens.color.dark` (dark text on the lighter purple, about 4.6:1). This is a corpus edit, so it waits for you, and it applies to Chat too.
 - [ ] **Brand corpus edits made in this copy** (corpus 0.1.0 → 0.1.1): added `products.*.sourceUrl`, added this repo's paths to `legal.nominativeAllowlistPaths`, added `legal.thirdPartyMarks_list` (used by `brand:check`). Merge into the canonical corpus or revert.
 - [ ] **Sample project** (setup wizard opt-in, stored since M0): seeding it is scheduled with onboarding polish in M6. Say if you want it sooner.
+- [ ] **ADR 0012 (review-loop policies), proposed in M2.** Nine choices the PRD doesn't settle, all implemented and easy to change. The two with most effect: a new version reopens an approved review, and guests whose links were copied by staff (no email configured) must confirm their email by code before deciding. Also: Web Push is off until the operator sets `OPROOF_WEB_PUSH=true`, and the OpenChat webhook refuses private addresses unless the operator lists the host.
 - [ ] **"magic" is a banned word**, but the PRD calls guest sign-in links "magic links". The UI will say "sign-in link"; confirm.
 
 ## Upstream to Chat
@@ -31,9 +33,29 @@ Fixes or gaps found while porting Chat code. Each is a candidate PR to `CK42BB/o
 - Form-control borders use `--border-strong` (about 1.5:1), under WCAG 1.4.11's 3:1 for component boundaries. Proof uses `--text-faint`.
 - Chat's server only warns when `OCPC_PUBLIC_URL` is missing in production; the suite env convention says it is required.
 - Chat's `scripts/check-licenses.mjs` writes "OpenCorpoChat" into THIRD_PARTY_LICENSES.md; Proof reads the name from `brand.json` and supports reviewed, version-pinned license overrides (`REVIEWED`).
+- Chat's integration test `socket()` helper attaches its message listener after `injectWS` resolves, so a server that sends `hello` before that can lose it. Proof's helper listens from `onInit`.
+- Chat posts outgoing and slash-command webhooks with plain `fetch` (`postJson`), without the private-address guard its link previews use. Proof's `lib/safe-fetch.ts` adds `safePostJson` with an operator allowlist for private hosts.
+- Chat generates VAPID keys and enables Web Push with no operator switch; Proof keeps it off until `OPROOF_WEB_PUSH=true` (outbound calls only when an admin configured them).
 - Check Chat's `.dockerignore` for `local.env`: Proof's didn't exclude it, so a local `docker build` would have copied the GitHub token into the build stage (CI builds from a clean checkout and were never affected). Fixed here.
 
 ## Log
+
+### 2026-12-03: M2 review loop
+
+- **Done:**
+  - **Guests** as a separate principal (ADR 0010): single-use sign-in links in the URL fragment, guest sessions (30 days sliding, 90 max), 6-digit email codes for share-link identity and step-up after 24 h, "Not you?", request access. Routes opt in with `route({ guests: true })`; everything else answers 401 to guests.
+  - **Access:** one grant per proof for every caller (`proofs/access.ts`) decided by pure rules (`permissions.ts`, 100% branch coverage); visibility applied in SQL; 404 for anything hidden; internal reviewers who aren't project members.
+  - **Share links** for proofs and folders: hashed and encrypted tokens, password (rate limited per link and IP), expiry, immediate revocation (open sockets too), access log.
+  - **Reviews:** the pure workflow machine (`shared/workflow.ts`, property-tested with fast-check, 100% coverage) runs single-stage reviews with all / any / decision maker / quorum rules; send for review, participants, decisions with the open-comments guard, an append-only decision record (version SHA-256, snapshots, IP, open-comment count; only `supersede()` updates it, enforced by a test), restart on new versions, locks and unlock.
+  - **Notifications:** in-app bell, email (immediate for review requests and mentions, digest otherwise, quiet hours; guests get a fresh sign-in link in each email), Web Push (operator opt-in), follows, mentions, My reviews. `SMTP_URL=outbox:` for development and tests.
+  - **OpenChat** posts per project (org admins; encrypted URL; SSRF-guarded with an operator allowlist).
+  - **Realtime** per receiver: guest sockets carry their scope (re-checked every 5 min and on change) and never get internal events or ids.
+  - **Web:** guest entry pages, guest coach, decision bar, review panel with the record, send-for-review sheet, share dialog (proofs and folders), compare (side by side, overlay, swipe), notifications bell, My reviews, notification settings, status chips, Chat connection. The viewer acts on capabilities from the server, so staff and guests share it.
+- **Verified locally:** 135 server tests on SQLite and on PostgreSQL 17 (incl. 24 review-loop tests and the **guest-leak suite**: every GET endpoint crawled as six kinds of guest with every known id, realtime, forbidden mutations, and 404 timing for hidden vs missing); 97 shared tests (100% coverage on permissions and workflow); web unit tests; 18 Playwright tests including the **M2 exit test** (a guest on a 390×844 phone opens the emailed link, follows the tips, comments and approves through the guard in under 60 s; the record shows the version SHA-256), new version, compare and a password share link. Lint, format, typecheck, brand-check, license gate (158 deps).
+- **Reviews:** IP/license (PASS WITH FIXES, fixed: Chat webhook through an SSRF guard with an operator allowlist; Web Push behind an operator switch). Accessibility (BLOCK, fixed: names for controls whose text hides on phones; a cancelled identity sheet no longer leaves a comment stuck; the compare swipe slider is exposed to screen readers; one persistent live region; decision and status announcements; focus after deciding and removing; an APG combobox for reviewers; guest identity reachable on phones; notification text contrast; coach Esc, focus return and repositioning; confirmations for turning off links, removing reviewers and disconnecting Chat; list formatting through `Intl.ListFormat`).
+- **Found while regenerating screenshots:** with two Deep Zoom images side by side, the tile cache (300 bitmaps) thrashed: each pane's tiles evicted the other's and both redrew forever, freezing the tab. Each drawer now stays within a third of the cache (dropping the prefetch ring, then a level) and redraws at most once a frame. Compare also refits when its pane changes size (switching to swipe used to leave the image in the left half). The demo now seeds a review in progress, and the screenshots include the review panel, compare and a guest on a phone.
+- **Not in M2 (deferred, with reasons):** multi-stage workflows, templates, reminders, on-behalf decisions and the approval certificate are M4 (P1, the machine already handles stages). Reactions and comment attachments → with M3/M4 polish. S-5 (hide internal identities as "Agency team"), watermarks (S-6), guest "My data" export and admin erase (S-8) are P1 → M4. Difference view and PDF text diff (X-3, X-4, P1) → M3. Reply-by-email (P2). Pinch zoom in Compare (buttons and keys work).
+- **Next:** M3 (media: video and audio review, PSD/AI, codec errors).
 
 ### 2026-12-02: demo, screenshots and product pages (follow-up to M1)
 

@@ -19,6 +19,7 @@ import { gatewayRoutes } from './realtime/gateway.js';
 import { SettingsStore } from './modules/admin/settings.js';
 import { adminRoutes } from './modules/admin/routes.js';
 import { resolveAuth } from './modules/auth/sessions.js';
+import { guestCookieName, resolveGuest } from './modules/sharing/sessions.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { userRoutes } from './modules/users/routes.js';
 import { startScheduler } from './jobs/scheduler.js';
@@ -29,7 +30,12 @@ import { RenderQueue } from './modules/render/queue.js';
 import { reviewRoutes } from './modules/review/routes.js';
 import { autoCarryForward } from './modules/review/service.js';
 import { uploadRoutes } from './modules/uploads/routes.js';
+import { notificationRoutes } from './modules/notifications/routes.js';
+import { sharingRoutes } from './modules/sharing/routes.js';
+import { workflowRoutes } from './modules/workflow/routes.js';
+import { versionReady } from './modules/workflow/service.js';
 import { createRequire } from 'node:module';
+import { Tasks } from './lib/tasks.js';
 
 export interface BuiltApp {
   app: FastifyInstance;
@@ -95,9 +101,11 @@ export async function buildApp(
     log: app.log,
     routeDocs: [],
     storage: createStorage(config),
+    tasks: new Tasks(app.log),
   } as unknown as Ctx;
   ctx.renders = new RenderQueue(ctx);
   ctx.renders.onReady((versionId) => autoCarryForward(ctx, versionId));
+  ctx.renders.onReady((versionId) => versionReady(ctx, versionId));
 
   if (config.secretGenerated && config.production) {
     app.log.warn(
@@ -116,6 +124,7 @@ export async function buildApp(
   });
 
   app.decorateRequest('auth', null);
+  app.decorateRequest('guest', null);
 
   app.addHook('onSend', async (req, reply) => {
     reply.header('X-Content-Type-Options', 'nosniff');
@@ -167,13 +176,17 @@ export async function buildApp(
       // Authenticate every API request, and require the CSRF header for cookie sessions.
       api.addHook('onRequest', async (req, reply) => {
         const unsafe = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
-        const usesCookie = !req.headers.authorization && !!req.cookies?.[product.sessionCookie];
+        const usesCookie =
+          !req.headers.authorization &&
+          (!!req.cookies?.[product.sessionCookie] || !!req.cookies?.[guestCookieName(ctx)]);
         if (unsafe && usesCookie && req.headers[CSRF_HEADER] !== '1') {
           return reply
             .code(403)
             .send({ error: 'csrf', message: `Missing ${product.csrfHeader} header` });
         }
         req.auth = await resolveAuth(ctx, req);
+        // A signed-in user always acts as themselves; a guest session only counts without one.
+        if (!req.auth) req.guest = await resolveGuest(ctx, req);
       });
       authRoutes(api, ctx);
       userRoutes(api, ctx);
@@ -183,6 +196,9 @@ export async function buildApp(
       proofRoutes(api, ctx);
       uploadRoutes(api, ctx);
       reviewRoutes(api, ctx);
+      workflowRoutes(api, ctx);
+      sharingRoutes(api, ctx);
+      notificationRoutes(api, ctx);
       const spec = buildOpenApi(ctx.routeDocs, config.publicUrl);
       api.get('/openapi.json', async () => spec);
       api.all('/*', async (_req, reply) =>
@@ -243,6 +259,7 @@ export async function buildApp(
     async stop() {
       stopScheduler();
       await ctx.renders.stop();
+      await ctx.tasks.idle();
       ctx.hub.closeAll();
       await app.close();
       await handle.close();

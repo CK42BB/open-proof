@@ -2,6 +2,7 @@
 // Project, member and folder endpoints. Flow: auth → schema → policy → service → publish.
 import type { FastifyInstance } from 'fastify';
 import {
+  isAdmin,
   AddProjectMemberInput,
   canCreateProject,
   canEditProjectContent,
@@ -16,6 +17,7 @@ import {
   type ProjectMember,
 } from '@opensuite/proof-shared';
 import type { Ctx } from '../../context.js';
+import { encryptAtRest } from '../../lib/crypto.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { ulid } from '../../lib/ids.js';
 import { route } from '../../lib/route.js';
@@ -68,6 +70,7 @@ export function projectRoutes(app: FastifyInstance, ctx: Ctx) {
             created_by: user.id,
             created_at: now,
             archived_at: null,
+            chat_webhook_url_enc: null,
           })
           .execute();
         await trx
@@ -123,6 +126,20 @@ export function projectRoutes(app: FastifyInstance, ctx: Ctx) {
       if (!canManageProject(pc.actor, pc.access))
         throw forbidden('Only project managers can change this project');
       const patch: Record<string, string | null> = {};
+      if (body.chatWebhookUrl !== undefined) {
+        // An outbound URL: only org admins may set one (server rule: admin-configured hosts only).
+        if (!isAdmin(pc.actor)) throw forbidden('Only org admins can connect a project to Chat');
+        patch.chat_webhook_url_enc = body.chatWebhookUrl
+          ? encryptAtRest(ctx.config.secret, body.chatWebhookUrl)
+          : null;
+        await audit(ctx, {
+          actorId: user.id,
+          action: body.chatWebhookUrl ? 'project.chat_connect' : 'project.chat_disconnect',
+          targetType: 'project',
+          targetId: pc.project.id,
+          ip,
+        });
+      }
       if (body.name !== undefined) patch.name = body.name;
       if (body.description !== undefined) patch.description = body.description;
       if (body.dueAt !== undefined) patch.due_at = body.dueAt;

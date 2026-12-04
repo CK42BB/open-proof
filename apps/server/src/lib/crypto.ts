@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Ported from Chat apps/server/src/lib/crypto.ts @ 6faa2f5.
 import {
+  createCipheriv,
+  createDecipheriv,
   createHash,
   createHmac,
   randomBytes,
+  randomInt,
   scrypt as scryptCb,
   timingSafeEqual,
   type ScryptOptions,
@@ -144,4 +147,39 @@ export function generateRecoveryCodes(n = 10) {
     const s = base32Encode(randomBytes(6)).slice(0, 10).toLowerCase();
     return `${s.slice(0, 5)}-${s.slice(5)}`;
   });
+}
+
+// ----- Proof additions (M2) -----
+
+/** A 6-digit numeric code for email verification. */
+export function sixDigitCode() {
+  return String(randomInt(0, 1_000_000)).padStart(6, '0');
+}
+
+const encKey = (secret: string) => createHash('sha256').update(`enc:v1:${secret}`).digest();
+
+/**
+ * Encrypt a value at rest with a key derived from the instance secret (AES-256-GCM).
+ * Format: v1.<iv>.<tag>.<ciphertext>, all base64url.
+ */
+export function encryptAtRest(secret: string, plain: string) {
+  const iv = randomBytes(12);
+  const c = createCipheriv('aes-256-gcm', encKey(secret), iv);
+  const body = Buffer.concat([c.update(plain, 'utf8'), c.final()]);
+  return ['v1', iv, c.getAuthTag(), body]
+    .map((p) => (typeof p === 'string' ? p : p.toString('base64url')))
+    .join('.');
+}
+
+/** Returns null when the value can't be decrypted (wrong secret, tampering). */
+export function decryptAtRest(secret: string, value: string): string | null {
+  const [v, iv, tag, body] = value.split('.');
+  if (v !== 'v1' || !iv || !tag || body === undefined) return null;
+  try {
+    const d = createDecipheriv('aes-256-gcm', encKey(secret), Buffer.from(iv, 'base64url'));
+    d.setAuthTag(Buffer.from(tag, 'base64url'));
+    return Buffer.concat([d.update(Buffer.from(body, 'base64url')), d.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
 }

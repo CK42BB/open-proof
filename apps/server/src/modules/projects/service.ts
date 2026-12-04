@@ -87,6 +87,7 @@ export function toProject(
     myRole,
     proofCount: c.proofs,
     memberCount: c.members,
+    chatConnected: !!row.chat_webhook_url_enc,
   };
 }
 

@@ -1,6 +1,6 @@
 # User guide
 
-This page shows how to review files in OpenProof: find your work, comment on it, and upload new versions.
+This page shows how to review files in OpenProof: find your work, comment on it, send it for review, record decisions, and upload new versions. If someone sent you a review link and you don't have an account, start at [Reviewing as a guest](#reviewing-as-a-guest).
 
 ## Find your work
 
@@ -50,6 +50,69 @@ Use **New version** in the viewer. When it's ready, OpenProof shows the comments
 A warning appears when a page changed shape, because the pin may need moving. Carried comments are the same conversation: replies and resolving apply on every version.
 
 Switch between versions with the version menu at the top. **Download** gets the original file of the version you're looking at.
+
+## Send for review
+
+Open a proof and select **Review**, then **Send for review**.
+
+1. **Reviewers:** pick people from your team, or type any email address. People without an account review as guests: they get an email with a link that opens the proof directly.
+2. **Who decides:** _Everyone must approve_, _One approval is enough_, _Only the decision maker decides_ (tick **Decides** next to that person), or a number of approvals.
+3. Optional: a due date, and a message (what changed, what to look at).
+4. **Send.**
+
+Project managers can send any proof for review; contributors can send the proofs they uploaded. Use **Add reviewers** to ask more people while a review is running, and the **×** next to someone to remove them (guests lose access at once). The eye button hides an internal teammate from guests.
+
+If your server can't send email, OpenProof shows a link for each guest to send yourself. People who open those links confirm their email with a code before they decide.
+
+## Decisions
+
+Reviewers see **Your decision on v3** under the artwork, with four choices: **Approved**, **Approved with changes**, **Changes required** and **Not relevant** (you're not the right person; you're left out of the count). Add a note if you like. You can change your decision while the review is open; the earlier one stays in the record, marked as replaced.
+
+If comments are still open on the version, approving asks first: _"There are 3 open comments on this version."_ Choose **Approve anyway** or **Review open comments**.
+
+The proof's status follows from the decisions: **In review**, **Changes required**, **Approved with changes** or **Approved**, shown with an icon and a label on the proof card and in the **Review** panel.
+
+**The decision record** (Review panel) keeps every decision with who made it, when (UTC), the version number, the version's SHA-256 fingerprint (which identifies the exact file reviewed), and how many comments were open. It's never edited; a changed decision adds a new entry.
+
+**New versions:** uploading a new version reopens the review on it, including after an approval, because an approval covers the version it was given on. Reviewers are asked again.
+
+**Locked proofs** (approved and locked) can't take comments, versions or decisions. Project managers can unlock them with a reason, which is kept in the audit log.
+
+## Share links
+
+**Review → Share link → Create a link** makes a link anyone can open. To share everything in a folder (including proofs added later), open the folder and use **Share folder**. Choose whether visitors can comment, decide or download the original (only project managers can create links that allow decisions or downloads), and optionally add a password and an end date. Visitors who comment or decide give their name and confirm their email with a 6-digit code first. They never see internal comments.
+
+The list shows how often each link was opened. **Turn off** ends access immediately, even for someone who has it open.
+
+## Compare
+
+With two or more versions, **Compare** shows them together:
+
+- **Side by side:** zoom and move one, and the other follows.
+- **Overlay:** the newer version over the older one, with an opacity slider.
+- **Swipe:** drag the divider (or use the arrow keys on it) to reveal one version over the other.
+
+Pick the versions with the A and B menus. PDF pages turn together.
+
+## Notifications and My reviews
+
+- **My reviews** lists proofs waiting for your decision, overdue first, then by due date.
+- **The bell** shows mentions, replies, review requests, decisions, approvals and new versions. Select one to open it.
+- **Email:** review requests and mentions arrive at once; everything else comes as a digest after the delay you choose. Turn email off, set quiet hours, or turn on notifications on this device in **Your account → Notifications**.
+- **Follow:** you follow proofs you own or commented on. New versions and decisions on them notify you.
+- **Mentions:** mention someone on the proof to notify them right away.
+
+## Reviewing as a guest
+
+When someone asks you to review, you get an email with a link. You don't need an account.
+
+1. **Open the link.** The proof opens straight away. A few short tips show where to comment, reply and decide; skip them any time.
+2. **Comment:** tap or click the design where something should change, write your comment and post it. Your comments show your name; the team sees them right away.
+3. **Decide:** use the bar under the design. If comments are still open, you're asked to confirm.
+
+The top of the page says who you're reviewing as. If that's not you, choose **Not you?**: this signs you out and lets you ask for your own invitation. Sometimes you're asked for a 6-digit code from your email before you decide; this keeps decisions trustworthy when a link has been forwarded.
+
+Guests see the comments meant for them, never the team's internal notes. Downloading the original is off unless the team allowed it.
 
 ## Shortcuts
 

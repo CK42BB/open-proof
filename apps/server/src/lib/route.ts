@@ -9,6 +9,7 @@ import type { Role } from '@opensuite/proof-shared';
 import type { Ctx } from '../context.js';
 import type { UsersTable } from '../db/schema.js';
 import { badRequest, forbidden, HttpError, unauthorized } from './errors.js';
+import { userPrincipal, type GuestPrincipal, type Principal } from './principal.js';
 
 export type AuthLevel = 'none' | 'optional' | 'user' | 'admin' | 'owner';
 export type ApiScope = 'read' | 'write' | 'admin';
@@ -23,6 +24,8 @@ export interface AuthInfo {
 declare module 'fastify' {
   interface FastifyRequest {
     auth: AuthInfo | null;
+    /** Set only when there's no user session and a valid guest session exists. */
+    guest: GuestPrincipal | null;
   }
 }
 
@@ -32,6 +35,8 @@ export interface RouteDoc {
   summary: string;
   tags: string[];
   auth: AuthLevel;
+  /** Guests (external reviewers) can call this route too. */
+  guests?: boolean;
   body?: ZodType;
   query?: ZodType;
 }
@@ -42,8 +47,12 @@ export interface HandlerArgs<B, Q> {
   body: B;
   query: Q;
   params: Record<string, string>;
+  /** User routes: the user's auth. Undefined for a guest on a `guests: true` route. */
   auth: AuthInfo;
+  /** User routes: the user. Undefined for a guest on a `guests: true` route. */
   user: UsersTable;
+  /** The caller, user or guest. Use this on routes that allow guests. */
+  principal: Principal;
   ip: string;
 }
 
@@ -57,9 +66,18 @@ interface RouteDef<B extends ZodType | undefined, Q extends ZodType | undefined>
   scope?: ApiScope;
   /** Reachable before a user has set up 2FA that the org requires (setup, sign-out, profile). */
   twoFactorExempt?: boolean;
+  /**
+   * Guests may call this route (auth level 'user' only). The handler must authorize with
+   * `principal` and proof-level grants; `user` and `auth` are undefined for guests.
+   */
+  guests?: boolean;
   body?: B;
   query?: Q;
-  rateLimit?: { max: number; timeWindow: string | number };
+  rateLimit?: {
+    max: number;
+    timeWindow: string | number;
+    keyGenerator?: (req: FastifyRequest) => string;
+  };
   handler: (
     args: HandlerArgs<
       B extends ZodType ? z.output<B> : undefined,
@@ -81,6 +99,7 @@ export function route<
     summary: def.summary,
     tags: def.tags,
     auth: authLevel,
+    guests: def.guests,
     body: def.body,
     query: def.query,
   });
@@ -92,7 +111,8 @@ export function route<
     config: def.rateLimit ? { rateLimit: def.rateLimit } : undefined,
     handler: async (req, reply) => {
       const auth = req.auth;
-      if (authLevel !== 'none' && authLevel !== 'optional') {
+      const guest = def.guests && !auth ? req.guest : null;
+      if (authLevel !== 'none' && authLevel !== 'optional' && !guest) {
         if (!auth) throw unauthorized();
         const role = auth.user.role as Role;
         if (authLevel === 'admin' && ROLE_RANK[role] < 2) throw forbidden('Admins only');
@@ -142,6 +162,7 @@ export function route<
         params: (req.params ?? {}) as Record<string, string>,
         auth: auth as AuthInfo,
         user: auth?.user as UsersTable,
+        principal: (guest ?? (auth ? userPrincipal(auth.user) : null)) as Principal,
         ip: req.ip,
       });
       if (reply.sent) return reply;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Integration-test harness: a real app on a temp data dir, driven with Fastify inject.
 // Ported from Chat apps/server/src/test/helpers.ts @ 6faa2f5.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { product } from '@opensuite/brand';
@@ -71,8 +71,19 @@ let clientSeq = 0;
  * address, like a separate browser, so per-IP rate limits apply as they would in production.
  */
 export class Client {
-  cookie = '';
+  /** Cookies by name (user session, guest session), sent like a browser would. */
+  jar = new Map<string, string>();
   readonly ip: string;
+  get cookie() {
+    return [...this.jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+  }
+  set cookie(v: string) {
+    this.jar.clear();
+    for (const part of v.split(';')) {
+      const i = part.indexOf('=');
+      if (i > 0) this.jar.set(part.slice(0, i).trim(), part.slice(i + 1).trim());
+    }
+  }
   constructor(
     private srv: TestServer,
     ip?: string,
@@ -96,8 +107,12 @@ export class Client {
     const set = res.headers['set-cookie'];
     for (const c of Array.isArray(set) ? set : set ? [set] : []) {
       const [pair] = c.split(';');
-      if (pair?.startsWith(`${product.sessionCookie}=`))
-        this.cookie = pair.endsWith('=') ? '' : pair;
+      const i = pair!.indexOf('=');
+      const name = pair!.slice(0, i);
+      const value = pair!.slice(i + 1);
+      if (!value || /expires=Thu, 01 Jan 1970/i.test(c) || /max-age=0/i.test(c))
+        this.jar.delete(name);
+      else this.jar.set(name, value);
     }
     let json: any;
     try {
@@ -194,9 +209,12 @@ export const renders = (srv: TestServer, ms = 120_000) =>
 
 /** A WebSocket client that records every event it receives. */
 export async function socket(srv: TestServer, c: Client) {
-  const ws = await srv.app.injectWS('/api/v1/ws', { headers: { cookie: c.cookie } });
   const events: Array<{ type: string; data: any }> = [];
-  ws.on('message', (raw: Buffer) => events.push(JSON.parse(raw.toString())));
+  // Listen from the first frame: the server may send `hello` before injectWS resolves.
+  const ws = await srv.app.injectWS('/api/v1/ws', { headers: { cookie: c.cookie } }, {
+    onInit: (w: { on(e: 'message', f: (raw: Buffer) => void): void }) =>
+      w.on('message', (raw) => events.push(JSON.parse(raw.toString()))),
+  } as never);
   return {
     events,
     of: (type: string) => events.filter((e) => e.type === type).map((e) => e.data),
@@ -213,3 +231,27 @@ export async function socket(srv: TestServer, c: Client) {
     },
   };
 }
+
+/** Messages written by SMTP_URL=outbox: (oldest first). */
+export function outbox(srv: TestServer): Array<{ to: string; subject: string; text: string }> {
+  const file = path.join(srv.dir, 'outbox.jsonl');
+  if (!existsSync(file)) return [];
+  return readFileSync(file, 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l));
+}
+
+/** The newest message to an address, waiting for background sends to finish. */
+export async function lastMail(srv: TestServer, to: string) {
+  await srv.ctx.tasks.idle();
+  const m = outbox(srv)
+    .filter((x) => x.to === to)
+    .at(-1);
+  if (!m) throw new Error(`no mail to ${to}`);
+  return m;
+}
+
+/** The sign-in code from a review email (/r/<proofId>#k=<code>). */
+export const codeFrom = (text: string) => /#k=([\w-]+)/.exec(text)?.[1] ?? '';
+export const sixDigits = (text: string) => /\b(\d{6})\b/.exec(text)?.[1] ?? '';

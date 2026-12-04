@@ -6,6 +6,8 @@
 import {
   pinFor,
   positionMayHaveChanged,
+  seesInternal,
+  type PrincipalType,
   type CarryItem,
   type Comment,
   type Shape,
@@ -18,19 +20,23 @@ import type { Ctx } from '../../context.js';
 import { json } from '../../db/index.js';
 import type {
   CommentsTable,
+  ProofsTable,
   ProofVersionsTable,
   ThreadsTable,
-  UsersTable,
 } from '../../db/schema.js';
 import { badRequest, notFound } from '../../lib/errors.js';
 import { ulid } from '../../lib/ids.js';
 import { nowIso } from '../../lib/time.js';
-import { publishToProject } from '../../realtime/publish.js';
-import { proofFor, type ProofContext } from '../proofs/service.js';
+import type { Principal } from '../../lib/principal.js';
+import { publishToProof } from '../../realtime/publish.js';
+import { proofAccess, type ProofAccess } from '../proofs/access.js';
+
+type ProofRef = Pick<ProofsTable, 'id' | 'project_id'>;
 
 export const toComment = (r: CommentsTable): Comment => ({
   id: r.id,
   threadId: r.thread_id,
+  authorType: r.author_type as PrincipalType,
   authorId: r.author_id,
   body: r.deleted_at ? '' : r.body,
   editedAt: r.edited_at,
@@ -56,6 +62,7 @@ export function toThread(r: ThreadsTable, comments: CommentsTable[]): Thread {
     carriedFromId: r.carried_from_id,
     ghost: !!r.ghost,
     positionChanged: !!r.position_changed,
+    authorType: r.author_type as PrincipalType,
     authorId: r.author_id,
     createdAt: r.created_at,
     comments: comments.map(toComment),
@@ -90,31 +97,54 @@ export async function threadDto(ctx: Ctx, id: string) {
   return (await withComments(ctx, [row]))[0]!;
 }
 
-export async function listThreads(ctx: Ctx, versionId: string) {
-  const rows = await ctx.db
+/** Threads on a version that the caller may see (visibility applied in SQL, never later). */
+export async function listThreads(ctx: Ctx, versionId: string, internal: boolean) {
+  let q = ctx.db
     .selectFrom('threads')
     .selectAll()
     .where('version_id', '=', versionId)
-    .orderBy('number')
-    .execute();
-  return withComments(ctx, rows);
+    .orderBy('number');
+  if (!internal) q = q.where('visibility', '=', 'everyone');
+  return withComments(ctx, await q.execute());
 }
 
-export interface ThreadContext extends ProofContext {
+export interface ThreadContext extends ProofAccess {
   thread: ThreadsTable;
 }
 
-export async function threadFor(ctx: Ctx, user: UsersTable, id: string): Promise<ThreadContext> {
+/** A thread the caller may see, or 404 (internal threads don't exist for guests). */
+export async function threadAccess(
+  ctx: Ctx,
+  principal: Principal,
+  id: string,
+): Promise<ThreadContext> {
   const thread = await ctx.db
     .selectFrom('threads')
     .selectAll()
     .where('id', '=', id)
     .executeTakeFirst();
   if (!thread) throw notFound('Thread');
-  const pc = await proofFor(ctx, user, thread.proof_id).catch(() => {
+  const pa = await proofAccess(ctx, principal, thread.proof_id).catch(() => {
     throw notFound('Thread');
   });
-  return { ...pc, thread };
+  if (thread.visibility !== 'everyone' && !seesInternal(pa.grant)) throw notFound('Thread');
+  return { ...pa, thread };
+}
+
+/** Thread events: internal threads never reach guest connections. */
+export async function publishThread(
+  ctx: Ctx,
+  proof: ProofRef,
+  type: 'thread.created' | 'thread.updated',
+  thread: Thread,
+) {
+  await publishToProof(
+    ctx,
+    proof,
+    type,
+    { thread },
+    { internalOnly: thread.visibility !== 'everyone' },
+  );
 }
 
 const isUniqueViolation = (err: unknown) =>
@@ -157,9 +187,9 @@ export interface NewThread {
 
 export async function createThread(
   ctx: Ctx,
-  user: UsersTable,
+  author: { type: PrincipalType; id: string },
   version: ProofVersionsTable,
-  projectId: string,
+  proof: ProofRef,
   input: NewThread,
 ): Promise<Thread> {
   if (version.page_count > 0 && input.page >= version.page_count)
@@ -194,14 +224,16 @@ export async function createThread(
       carried_from_id: null,
       ghost: 0,
       position_changed: 0,
-      author_id: user.id,
+      author_type: author.type,
+      author_id: author.id,
       created_at: now,
       updated_at: now,
     },
     {
       id: ulid(),
       thread_id: id,
-      author_id: user.id,
+      author_type: author.type,
+      author_id: author.id,
       body: input.body,
       edited_at: null,
       deleted_at: null,
@@ -209,19 +241,36 @@ export async function createThread(
     },
   );
   const thread = (await withComments(ctx, [row]))[0]!;
-  await publishToProject(ctx, projectId, 'thread.created', { thread });
+  await publishThread(ctx, proof, 'thread.created', thread);
   return thread;
 }
 
-/** Publish every placement of a conversation (status changes show on every version). */
-export async function publishConversation(ctx: Ctx, projectId: string, rootId: string) {
+/**
+ * Publish every placement of a conversation (status and visibility show on every version).
+ * When a conversation guests could see turns internal, guests are told it's gone (and nothing
+ * else: internal conversations never produce guest events, not even their ids).
+ */
+export async function publishConversation(
+  ctx: Ctx,
+  proof: ProofRef,
+  rootId: string,
+  o: { hiddenFromGuests?: boolean } = {},
+) {
   const rows = await ctx.db
     .selectFrom('threads')
     .selectAll()
     .where('root_id', '=', rootId)
     .execute();
-  for (const thread of await withComments(ctx, rows))
-    await publishToProject(ctx, projectId, 'thread.updated', { thread });
+  for (const thread of await withComments(ctx, rows)) {
+    await publishThread(ctx, proof, 'thread.updated', thread);
+    if (o.hiddenFromGuests)
+      for (const conn of ctx.hub.guestConnsFor(proof.id))
+        ctx.hub.sendTo(conn, 'thread.deleted', {
+          threadId: thread.id,
+          proofId: thread.proofId,
+          versionId: thread.versionId,
+        });
+  }
 }
 
 export async function setStatus(ctx: Ctx, rootId: string, status: ThreadStatus, userId: string) {
@@ -291,7 +340,7 @@ export async function autoCarryForward(ctx: Ctx, versionId: string) {
   if (!from) return;
   const proof = await ctx.db
     .selectFrom('proofs')
-    .select('project_id')
+    .select(['id', 'project_id'])
     .where('id', '=', to.proof_id)
     .executeTakeFirst();
   if (!proof) return;
@@ -314,7 +363,7 @@ export async function autoCarryForward(ctx: Ctx, versionId: string) {
     if (already.has(t.root_id)) continue;
     const row = await carryOne(ctx, t, to, fromSizes, toSizes);
     const thread = (await withComments(ctx, [row]))[0]!;
-    await publishToProject(ctx, proof.project_id, 'thread.created', { thread });
+    await publishThread(ctx, proof, 'thread.created', thread);
   }
 }
 
@@ -352,9 +401,9 @@ export async function carryItems(ctx: Ctx, to: ProofVersionsTable) {
 
 export async function applyCarry(
   ctx: Ctx,
-  user: UsersTable,
+  userId: string,
   to: ProofVersionsTable,
-  projectId: string,
+  proof: ProofRef,
   items: Array<{ threadId: string; action: 'carry' | 'resolve' | 'leave' }>,
 ) {
   const from = await previousReady(ctx, to);
@@ -377,21 +426,23 @@ export async function applyCarry(
       .executeTakeFirst();
     if (item.action === 'carry') {
       if (!placed) {
-        if (t.status !== 'open') await setStatus(ctx, t.root_id, 'open', user.id);
+        if (t.status !== 'open') await setStatus(ctx, t.root_id, 'open', userId);
         const row = await carryOne(ctx, { ...t, status: 'open' }, to, fromSizes, toSizes);
         const thread = (await withComments(ctx, [row]))[0]!;
-        await publishToProject(ctx, projectId, 'thread.created', { thread });
+        await publishThread(ctx, proof, 'thread.created', thread);
       }
     } else if (item.action === 'resolve') {
-      await setStatus(ctx, t.root_id, 'resolved', user.id);
-      await publishConversation(ctx, projectId, t.root_id);
+      await setStatus(ctx, t.root_id, 'resolved', userId);
+      await publishConversation(ctx, proof, t.root_id);
     } else if (placed) {
       await ctx.db.deleteFrom('threads').where('id', '=', placed.id).execute();
-      await publishToProject(ctx, projectId, 'thread.deleted', {
-        threadId: placed.id,
-        proofId: to.proof_id,
-        versionId: to.id,
-      });
+      await publishToProof(
+        ctx,
+        proof,
+        'thread.deleted',
+        { threadId: placed.id, proofId: to.proof_id, versionId: to.id },
+        { internalOnly: placed.visibility !== 'everyone' },
+      );
     }
   }
   return carryItems(ctx, to);

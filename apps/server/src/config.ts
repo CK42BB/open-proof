@@ -4,7 +4,7 @@
 // brand env prefix (`brand.products.proof.envPrefix`), so a rename never touches this file.
 // Shared suite variables (DATABASE_URL, S3_*, SMTP_*, OIDC_*) are unprefixed (SUITE-PLAN §6).
 // Reference: docs/admin-guide.md#configuration.
-import { randomBytes } from 'node:crypto';
+import { createECDH, randomBytes } from 'node:crypto';
 import { availableParallelism } from 'node:os';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -45,6 +45,10 @@ const ProductEnv = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   MAX_UPLOAD_MB: z.coerce.number().int().positive().default(5120),
   TRUST_PROXY: bool,
+  /** Host names that may resolve to private addresses for outbound posts (e.g. a local Chat). */
+  OUTBOUND_PRIVATE_HOSTS: list,
+  /** Web Push sends through browser vendors' push services: on only when an operator says so. */
+  WEB_PUSH: bool,
   WEB_DIR: opt,
   WEB_DIST: opt,
   /** Separate origin for user content (PRD §8.1). Required for HTML5 packages (F-10). */
@@ -75,6 +79,10 @@ const SharedEnv = z.object({
   SMTP_URL: opt,
   SMTP_FROM: opt,
 
+  VAPID_PUBLIC_KEY: opt,
+  VAPID_PRIVATE_KEY: opt,
+  VAPID_SUBJECT: opt,
+
   OIDC_ISSUER: url('idp'),
   OIDC_CLIENT_ID: opt,
   OIDC_CLIENT_SECRET: opt,
@@ -104,6 +112,8 @@ export interface Config {
   logLevel: string;
   maxUploadMb: number;
   trustProxy: boolean;
+  outboundPrivateHosts: string[];
+  webPush: boolean;
   webDir: string | null;
   contentUrl: string | null;
   /** Finished files (originals and renditions) when S3 isn't configured. */
@@ -126,6 +136,8 @@ export interface Config {
     forcePathStyle: boolean;
   };
   smtp: null | { url: string; from: string };
+  /** Web Push keys: from the environment, or generated once and kept in the data directory. */
+  vapid: { publicKey: string; privateKey: string; subject: string };
   oidc: null | {
     issuer: string;
     clientId: string;
@@ -133,6 +145,16 @@ export interface Config {
     label: string;
     autoCreate: boolean;
     allowedDomains: string[];
+  };
+}
+
+/** Generate a P-256 VAPID key pair (base64url, uncompressed public key) without external deps. */
+export function generateVapidKeys() {
+  const ecdh = createECDH('prime256v1');
+  ecdh.generateKeys();
+  return {
+    publicKey: ecdh.getPublicKey().toString('base64url'),
+    privateKey: ecdh.getPrivateKey().toString('base64url'),
   };
 }
 
@@ -192,6 +214,12 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     );
   }
 
+  if (production && se.SMTP_URL?.startsWith('outbox:')) {
+    throw new Error(
+      'Invalid configuration:\n  - SMTP_URL: "outbox:" only writes mail to a file for development and tests. Set an smtp:// or smtps:// URL.',
+    );
+  }
+
   const dbUrl = se.DATABASE_URL;
   const database: Config['database'] =
     dbUrl && /^postgres(ql)?:\/\//.test(dbUrl)
@@ -233,6 +261,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     logLevel: pe.LOG_LEVEL,
     maxUploadMb: pe.MAX_UPLOAD_MB,
     trustProxy: pe.TRUST_PROXY,
+    outboundPrivateHosts: pe.OUTBOUND_PRIVATE_HOSTS.map((h) => h.toLowerCase()),
+    webPush: pe.WEB_PUSH,
     webDir,
     contentUrl,
     filesDir: path.join(dataDir, 'files'),
@@ -254,6 +284,19 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
           forcePathStyle: se.S3_FORCE_PATH_STYLE,
         }
       : null,
+    vapid: {
+      ...(se.VAPID_PUBLIC_KEY && se.VAPID_PRIVATE_KEY
+        ? { publicKey: se.VAPID_PUBLIC_KEY, privateKey: se.VAPID_PRIVATE_KEY }
+        : (JSON.parse(
+            persisted(dataDir, 'vapid.json', () => JSON.stringify(generateVapidKeys())),
+          ) as { publicKey: string; privateKey: string })),
+      // Push services want an https URL or a mailto: contact.
+      subject:
+        se.VAPID_SUBJECT ??
+        (publicUrl.startsWith('https://')
+          ? publicUrl
+          : `mailto:admin@${new URL(publicUrl).hostname}`),
+    },
     smtp: se.SMTP_URL
       ? {
           url: se.SMTP_URL,

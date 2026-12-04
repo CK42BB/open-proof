@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Circle,
   Download,
+  GitCompare,
   Hand,
   Highlighter,
   Info,
@@ -22,14 +23,15 @@ import {
   PanelRight,
   Pencil,
   Plus,
+  ShieldCheck,
   Square,
   Upload,
   X,
 } from 'lucide-react';
 import {
   canCarryForward,
-  canComment as canCommentRule,
   canEditProjectContent,
+  isAdmin,
   type CanvasBackground,
   type ProjectAccess,
   type Thread,
@@ -37,12 +39,13 @@ import {
   type Viewport,
 } from '@opensuite/proof-shared';
 import { api, ApiError, errorMessage } from '../lib/api';
-import { nameOf, useDirectory } from '../lib/directory';
+import { useDirectory } from '../lib/directory';
+import { useGuest } from '../lib/guest';
 import { relativeTime } from '../lib/format';
 import { plural, t } from '../lib/i18n';
 import { useProjects } from '../lib/projects';
 import { onEvent } from '../lib/realtime';
-import { useReview, useVersion } from '../lib/review';
+import { personName, useReview, useVersion } from '../lib/review';
 import { toastError, useStore } from '../lib/store';
 import { ACCEPT, onUploadDone, useUploads } from '../lib/uploads';
 import { RenderState } from '../components/RenderState';
@@ -53,8 +56,15 @@ import { CarrySheet } from './CarrySheet';
 import { InfoPanel } from './InfoPanel';
 import type { PDFDocumentProxy, PDFPageProxy } from './pdf';
 import { Stage, type StageController } from './Stage';
-import { Composer, ThreadPanel, sortThreads } from './ThreadPanel';
+import { Composer, ThreadPanel, sortThreads, type Caps, type Who } from './ThreadPanel';
+import { DecisionBar, DECISION_LABELS } from './DecisionBar';
+import { STATUS } from '../components/StatusChip';
+import { GuestCoach } from './GuestCoach';
+import { GuestIdentity } from './GuestIdentity';
+import { IdentifySheet } from './IdentifySheet';
+import { ReviewPanel } from './ReviewPanel';
 import './viewer.css';
+import './review.css';
 import type { Draft, Tool } from './tools';
 
 const TOOLS: Array<{ id: Tool; key: string; label: string; Icon: typeof Hand; pdfOnly?: boolean }> =
@@ -86,10 +96,25 @@ const focusSoon = (selector: string) =>
 export function ProofView() {
   const { id = '' } = useParams();
   const [params, setParams] = useSearchParams();
-  const me = useStore((s) => s.me)!;
+  const me = useStore((s) => s.me);
+  const guest = useGuest((s) => s.me);
   const settings = useStore((s) => s.settings);
   const users = useDirectory((s) => s.users);
-  const { proof, versions, threads, loading, error, selected } = useReview();
+  const { proof, versions, threads, loading, error, selected, review, people } = useReview();
+  const viewer: Who = useMemo(
+    () => (me ? { type: 'user', id: me.id } : { type: 'guest', id: guest?.id ?? '' }),
+    [me, guest?.id],
+  );
+  const nameFor = useCallback(
+    (type: string, pid: string | null) => personName(people, users, type, pid, t('Someone')),
+    [people, users],
+  );
+  const [identify, setIdentify] = useState<{
+    reason: 'comment' | 'decide';
+    then?: () => void;
+    /** Closing the sheet cancels the pending comment (the composer stays open, not stuck). */
+    cancel?: () => void;
+  } | null>(null);
   const version = useVersion();
   const detail = useProjects((s) => (proof ? s.details[proof.projectId] : undefined));
   const stage = useRef<StageController>(null);
@@ -97,8 +122,12 @@ export function ProofView() {
   const [color, setColor] = useState(1);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [vp, setVp] = useState<Viewport | null>(null);
-  const [panel, setPanel] = useState<'comments' | 'info' | null>(() =>
-    window.matchMedia('(max-width: 760px)').matches ? null : 'comments',
+  const [panel, setPanel] = useState<'comments' | 'review' | 'info' | null>(() =>
+    params.get('panel') === 'review'
+      ? 'review'
+      : window.matchMedia('(max-width: 760px)').matches
+        ? null
+        : 'comments',
   );
   const [focus, setFocus] = useState(false);
   const [help, setHelp] = useState(false);
@@ -127,12 +156,12 @@ export function ProofView() {
     return () => useReview.getState().close();
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (proof && !detail)
+    if (proof && !detail && me)
       void useProjects
         .getState()
         .loadProject(proof.projectId)
         .catch(() => {});
-  }, [proof, detail]);
+  }, [proof, detail, me]);
 
   // Keep the URL in step with the version, page and selected thread (one update, no races).
   useEffect(() => {
@@ -158,8 +187,28 @@ export function ProofView() {
   const access: ProjectAccess = detail
     ? { memberRole: detail.project.myRole, archived: detail.project.status === 'archived' }
     : { memberRole: null, archived: true };
-  const canComment = canCommentRule(me, access);
-  const canUpload = canEditProjectContent(me, access);
+  const caps: Caps = {
+    canComment: !!review?.me.canComment,
+    canCommentInternal: !!review?.me.canCommentInternal,
+    canTriage: !!review?.me.canTriage,
+    orgAdmin: !!me && isAdmin(me),
+  };
+  // Share-link visitors may comment once they say who they are: show the tools, ask on post.
+  const needsIdentity =
+    !me && !caps.canComment && !!guest?.shareLink?.canComment && !proof?.lockedAt;
+  const canComment = caps.canComment || needsIdentity;
+  const canUpload = !!me && canEditProjectContent(me, access) && !proof?.lockedAt;
+  const isCurrent = !!version && version.id === proof?.currentVersion?.id;
+  const blocker = review?.me.blocker ?? null;
+  // Shown to people who can decide now, and (after deciding) to show what they decided and
+  // what happens next, even once their decision completed the review.
+  const showDecisionBar =
+    !!review &&
+    isCurrent &&
+    (blocker === null ||
+      blocker === 'not_verified' ||
+      blocker === 'verify_again' ||
+      !!review.me.decision);
   const isPdf = version?.viewer === 'pdf';
   const ready = version?.renderStatus === 'ready';
   const pageCount = version?.pages.length ?? 0;
@@ -226,27 +275,45 @@ export function ProofView() {
           ev.data.thread.versionId === useReview.getState().versionId
         ) {
           const th = ev.data.thread;
-          if (th.authorId !== me.id && !th.carriedFromId)
+          if ((th.authorType !== viewer.type || th.authorId !== viewer.id) && !th.carriedFromId)
             say(
               t('New comment {n} from {name} on page {page}', {
                 n: th.number,
-                name: nameOf(useDirectory.getState().users, th.authorId),
+                name: nameFor(th.authorType, th.authorId),
                 page: th.page + 1,
               }),
             );
         }
         if (
           ev.type === 'comment.created' &&
-          ev.data.comment.authorId !== me.id &&
+          (ev.data.comment.authorType !== viewer.type || ev.data.comment.authorId !== viewer.id) &&
           ev.data.proofId === id
         )
           say(
             t('New reply from {name}', {
-              name: nameOf(useDirectory.getState().users, ev.data.comment.authorId),
+              name: nameFor(ev.data.comment.authorType, ev.data.comment.authorId),
             }),
           );
+        if (
+          ev.type === 'decision.created' &&
+          ev.data.decision.proofId === id &&
+          (ev.data.decision.principalType !== viewer.type ||
+            ev.data.decision.principalId !== viewer.id)
+        )
+          say(
+            t('{name}: {decision} on v{n}', {
+              name: ev.data.decision.name,
+              decision: DECISION_LABELS[ev.data.decision.decision](),
+              n: ev.data.decision.versionNumber,
+            }),
+          );
+        if (ev.type === 'review.updated' && ev.data.review.proofId === id) {
+          const before = useReview.getState().review?.status;
+          if (before && before !== ev.data.review.status)
+            say(t('The proof is now: {status}', { status: STATUS[ev.data.review.status].label() }));
+        }
       }),
-    [id, me.id, say],
+    [id, viewer, nameFor, say],
   );
 
   // A new version I uploaded: switch to it, then offer carry-forward once it's ready.
@@ -280,8 +347,37 @@ export function ProofView() {
     if (draft && window.matchMedia('(max-width: 760px)').matches) setPanel(null);
   }, [draft]);
 
-  const post = async (body: string, visibility: ThreadVisibility) => {
+  const post = async (body: string, visibility: ThreadVisibility): Promise<void> => {
     if (!draft || !version) return;
+    if (needsIdentity)
+      return new Promise<void>((resolve, reject) =>
+        setIdentify({
+          reason: 'comment',
+          cancel: () => reject(Object.assign(new Error('cancelled'), { name: 'AbortError' })),
+          then: () => {
+            void useReview
+              .getState()
+              .loadReview()
+              .then(() =>
+                api.post<Thread>(`/versions/${version.id}/threads`, {
+                  page: draft.page,
+                  at: draft.at,
+                  shape: draft.shape,
+                  color,
+                  visibility: 'everyone',
+                  body,
+                }),
+              )
+              .then((th) => {
+                useReview.getState().upsertThread(th);
+                useReview.getState().select(th.id);
+                setDraft(null);
+                say(t('Comment {n} posted', { n: th.number }));
+                resolve();
+              }, reject);
+          },
+        }),
+      );
     const th = await api.post<Thread>(`/versions/${version.id}/threads`, {
       page: draft.page,
       at: draft.at,
@@ -390,13 +486,21 @@ export function ProofView() {
   return (
     <div className={`viewer${focus ? ' focus' : ''}${panel ? ' with-panel' : ''}`}>
       <header className="viewer-bar">
-        <Link
-          to={`/projects/${proof.projectId}${proof.folderId ? `?folder=${proof.folderId}` : ''}`}
-          className="icon-btn"
-          aria-label={t('Back to the project')}
-        >
-          <ArrowLeft size={20} strokeWidth={1.75} />
-        </Link>
+        {me ? (
+          <Link
+            to={`/projects/${proof.projectId}${proof.folderId ? `?folder=${proof.folderId}` : ''}`}
+            className="icon-btn"
+            aria-label={t('Back to the project')}
+          >
+            <ArrowLeft size={20} strokeWidth={1.75} />
+          </Link>
+        ) : (
+          (guest?.proofIds.length ?? 0) > 1 && (
+            <Link to="/" className="icon-btn" aria-label={t('All proofs shared with you')}>
+              <ArrowLeft size={20} strokeWidth={1.75} />
+            </Link>
+          )
+        )}
         <h1 className="viewer-title truncate" title={proof.name}>
           {proof.name}
         </h1>
@@ -412,17 +516,29 @@ export function ProofView() {
           >
             {versions.map((v) => (
               <option key={v.id} value={v.id}>
-                {t('v{n} · {name} · {when}', {
-                  n: v.number,
-                  name: nameOf(users, v.uploadedBy),
-                  when: relativeTime(v.createdAt),
-                })}
+                {me
+                  ? t('v{n} · {name} · {when}', {
+                      n: v.number,
+                      name: nameFor('user', v.uploadedBy),
+                      when: relativeTime(v.createdAt),
+                    })
+                  : t('v{n} · {when}', { n: v.number, when: relativeTime(v.createdAt) })}
                 {v.id === proof.currentVersion?.id ? ` (${t('current')})` : ''}
               </option>
             ))}
           </select>
         )}
         <span className="grow" />
+        {!me && <GuestIdentity proofId={proof.id} className="wide-only" />}
+        {versions.length > 1 && (
+          <Link
+            className="btn btn-sm"
+            to={`/proofs/${proof.id}/compare?a=${versions[1]!.id}&b=${versions[0]!.id}`}
+          >
+            <GitCompare size={16} strokeWidth={1.75} aria-hidden="true" />{' '}
+            <span className="hide-narrow">{t('Compare')}</span>
+          </Link>
+        )}
         {isPdf && pageCount > 1 && (
           <div className="pager row" role="group" aria-label={t('Pages')}>
             <button
@@ -530,7 +646,7 @@ export function ProofView() {
             />
           </>
         )}
-        {version && (
+        {version && review?.me.canDownload && (
           <a
             className="icon-btn"
             href={version.sourceUrl}
@@ -561,6 +677,15 @@ export function ProofView() {
         <button
           type="button"
           className="btn btn-sm"
+          aria-pressed={panel === 'review'}
+          onClick={() => setPanel(panel === 'review' ? null : 'review')}
+        >
+          <ShieldCheck size={16} strokeWidth={1.75} aria-hidden="true" />
+          <span className="hide-narrow">{t('Review')}</span>
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm comments-toggle"
           aria-pressed={panel === 'comments'}
           onClick={() => setPanel(panel === 'comments' ? null : 'comments')}
         >
@@ -679,7 +804,13 @@ export function ProofView() {
               onViewport={setVp}
               composer={
                 draft ? (
-                  <Composer color={color} onColor={setColor} onPost={post} onCancel={cancelDraft} />
+                  <Composer
+                    color={color}
+                    onColor={setColor}
+                    onPost={post}
+                    onCancel={cancelDraft}
+                    allowInternal={caps.canCommentInternal}
+                  />
                 ) : null
               }
             />
@@ -701,7 +832,13 @@ export function ProofView() {
         {panel && version && (
           <aside
             className="viewer-panel"
-            aria-label={panel === 'info' ? t('File information') : t('Comments')}
+            aria-label={
+              panel === 'info'
+                ? t('File information')
+                : panel === 'review'
+                  ? t('Review')
+                  : t('Comments')
+            }
           >
             <button
               type="button"
@@ -716,14 +853,16 @@ export function ProofView() {
                 threads={allThreads}
                 selected={selected}
                 onSelect={selectThread}
-                me={me}
-                users={users}
-                access={access}
-                canComment={canComment}
+                viewer={viewer}
+                nameFor={nameFor}
+                caps={caps}
+                canComment={caps.canComment}
                 isPdf={isPdf}
                 page={page}
                 versionId={version.id}
               />
+            ) : panel === 'review' ? (
+              <ReviewPanel internal={!!me} />
             ) : (
               <InfoPanel version={version} page={page} users={users} />
             )}
@@ -731,9 +870,38 @@ export function ProofView() {
         )}
       </div>
 
-      <div className="sr-only" aria-live="polite" key={announcement.n}>
-        {announcement.text}
-      </div>
+      {showDecisionBar && review && version && (
+        <DecisionBar
+          review={review}
+          version={version}
+          meKey={`${viewer.type}:${viewer.id}`}
+          onNeedsVerification={() => setIdentify({ reason: 'decide' })}
+          onReviewOpen={() => setPanel('comments')}
+        />
+      )}
+      {identify && (
+        <IdentifySheet
+          reason={identify.reason}
+          onClose={() => {
+            identify.cancel?.();
+            setIdentify(null);
+          }}
+          onDone={() => {
+            const then = identify.then;
+            setIdentify(null);
+            void useReview.getState().loadReview();
+            void useReview
+              .getState()
+              .loadPeople()
+              .catch(() => {});
+            then?.();
+          }}
+        />
+      )}
+      {!me && guest && guest.identified && !guest.coached && ready && (
+        <GuestCoach onDone={() => void useGuest.getState().markCoached()} />
+      )}
+      <LiveRegion announcement={announcement} />
       {help && (
         <ShortcutsModal
           onClose={() => setHelp(false)}
@@ -745,9 +913,12 @@ export function ProofView() {
           }}
         />
       )}
-      {carryFor && version && canCarryForward(me, { uploadedBy: version.uploadedBy }, access) && (
-        <CarrySheet versionId={carryFor} users={users} onClose={() => setCarryFor(null)} />
-      )}
+      {carryFor &&
+        me &&
+        version &&
+        canCarryForward(me, { uploadedBy: version.uploadedBy }, access) && (
+          <CarrySheet versionId={carryFor} users={users} onClose={() => setCarryFor(null)} />
+        )}
       <UploadTray />
     </div>
   );
@@ -816,5 +987,23 @@ function ShortcutsModal({
         </tbody>
       </table>
     </Modal>
+  );
+}
+
+/**
+ * One persistent polite region. Each announcement clears it, then sets the text on the next
+ * frame, so screen readers read repeats and regions are never inserted already filled.
+ */
+function LiveRegion({ announcement }: { announcement: { text: string; n: number } }) {
+  const [text, setText] = useState('');
+  useEffect(() => {
+    setText('');
+    const f = requestAnimationFrame(() => setText(announcement.text));
+    return () => cancelAnimationFrame(f);
+  }, [announcement]);
+  return (
+    <div className="sr-only" aria-live="polite" aria-atomic="true">
+      {text}
+    </div>
   );
 }

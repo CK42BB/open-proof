@@ -1,0 +1,207 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Notifications button and panel; My reviews list. Tokens only. */
+
+.notif {
+  position: relative;
+  margin-left: auto;
+}
+.notif-btn {
+  position: relative;
+  color: var(--nav-text-strong);
+}
+.notif-count {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--danger);
+  color: var(--brand-contrast);
+  font-size: var(--size-tiny);
+  line-height: 18px;
+  text-align: center;
+}
+.notif-panel {
+  position: fixed;
+  z-index: 50;
+  top: var(--space-6);
+  left: calc(var(--nav-w) - var(--space-4));
+  width: min(380px, calc(100vw - var(--space-5)));
+  max-height: min(560px, calc(100vh - var(--space-7)));
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+}
+.notif-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+.notif-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: var(--size-h3);
+}
+.notif-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+}
+.notif-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-3) var(--space-4);
+  color: var(--text);
+  text-decoration: none;
+  border-bottom: 1px solid var(--border);
+}
+.notif-item:hover {
+  background: var(--bg-hover);
+}
+.notif-item.unread {
+  background: var(--bg-soft);
+  box-shadow: inset 3px 0 0 var(--brand);
+}
+.notif-item.unread .notif-title {
+  font-weight: 600;
+}
+.notif-text {
+  color: var(--text-soft);
+  font-size: var(--size-small);
+}
+.notif-meta {
+  display: flex;
+  gap: var(--space-2);
+  color: var(--text-soft);
+  font-size: var(--size-tiny);
+}
+.notif-new {
+  color: var(--text);
+  font-weight: 600;
+}
+.notif-empty {
+  padding: var(--space-5) var(--space-4);
+  color: var(--text-soft);
+  margin: 0;
+}
+.notif-foot {
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--border);
+}
+.clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.nav-count {
+  margin-left: auto;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--nav-hover);
+  color: var(--nav-text-strong);
+  font-size: var(--size-tiny);
+  text-align: center;
+}
+
+@media (max-width: 760px) {
+  .notif-panel {
+    left: var(--space-3);
+    right: var(--space-3);
+    top: 56px;
+    width: auto;
+  }
+  .notif-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* ----- My reviews ----- */
+
+.review-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.review-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  text-decoration: none;
+}
+.review-row:hover {
+  background: var(--bg-hover);
+}
+.review-row.overdue {
+  border-color: var(--danger);
+}
+.review-thumb {
+  flex: none;
+  width: 72px;
+  height: 54px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  object-fit: contain;
+}
+.review-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.review-name {
+  font-weight: 600;
+}
+.review-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  color: var(--text-soft);
+  font-size: var(--size-small);
+}
+.review-due {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--size-small);
+  color: var(--text-soft);
+}
+.review-due.overdue {
+  color: var(--text);
+  font-weight: 600;
+}
+.review-due.overdue svg {
+  color: var(--danger);
+}
+
+@media (max-width: 520px) {
+  .review-row {
+    flex-wrap: wrap;
+  }
+  .review-due {
+    width: 100%;
+    padding-left: calc(72px + var(--space-3));
+  }
+}

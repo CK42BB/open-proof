@@ -30,7 +30,7 @@ describe('seed-demo', () => {
       ),
     ).toBe(true);
     const poster = proofs.find((p: { name: string }) => p.name === 'Spring launch poster');
-    expect(poster).toMatchObject({ versionCount: 2 });
+    expect(poster).toMatchObject({ versionCount: 2, status: 'in_review' });
     expect(poster.currentVersion.pages[0].tiles).toBeTruthy();
     const threads = (await c.get(`/versions/${poster.currentVersion.id}/threads`)).body.items;
     expect(threads.some((t: { ghost: boolean }) => t.ghost)).toBe(true);
