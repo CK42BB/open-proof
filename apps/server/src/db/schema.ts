@@ -163,6 +163,8 @@ export interface ProofVersionsTable {
   dpi: number | null;
   bit_depth: number | null;
   page_sizes_json: string;
+  /** MediaInfo JSON for video and audio (0004_media). */
+  media_json: string | null;
   created_at: string;
 }
 

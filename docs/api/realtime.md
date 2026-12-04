@@ -20,30 +20,30 @@ Envelope: `{ "type": string, "seq": number, "data": object }`. `seq` increases b
 
 Each of these goes only to people who can see the project: its members and the organization's active owners and admins. Guests (M2) get a narrower stream.
 
-| Type               | `data`                                    | When                                                                         |
-| ------------------ | ----------------------------------------- | ---------------------------------------------------------------------------- |
-| `project.created`  | `{ project }`                             | A project was created (without `myRole`; keep the role you already know)     |
-| `project.updated`  | `{ project }`                             | Renamed, archived, unarchived, or members changed                            |
-| `project.removed`  | `{ projectId }`                           | The project was deleted, or you were removed from it                         |
-| `folder.created`   | `{ folder }`                              | A folder was added                                                           |
-| `folder.updated`   | `{ folder }`                              | Renamed, moved or reordered                                                  |
-| `folder.deleted`   | `{ folderId, projectId }`                 | Deleted; its proofs moved to the top level                                   |
-| `proof.created`    | `{ proof }`                               | An upload created a proof                                                    |
-| `proof.updated`    | `{ proof }`                               | Renamed, moved, new current version, or its version finished preparing       |
-| `proof.deleted`    | `{ proofId, projectId }`                  | Deleted                                                                      |
-| `version.created`  | `{ version }`                             | A new version was uploaded (it starts `queued`)                              |
-| `render.progress`  | `{ versionId, proofId, progress, stage }` | Preparation progress, 0–1, at most twice a second                            |
-| `render.ready`     | `{ version }`                             | Previews, tiles and text are ready                                           |
-| `render.failed`    | `{ version }`                             | Preparation failed; `version.renderError.code` says why                      |
-| `thread.created`   | `{ thread }`                              | A thread was started, or carried to a new version (`carriedFromId` set)      |
-| `thread.updated`   | `{ thread }`                              | Resolved, reopened, moved, recolored or visibility changed (every placement) |
-| `thread.deleted`   | `{ threadId, proofId, versionId }`        | A carried placement was left behind on the earlier version                   |
-| `comment.created`  | `{ comment, proofId }`                    | A reply. `comment.threadId` is the conversation's root thread id             |
-| `comment.updated`  | `{ comment, proofId }`                    | Edited, or deleted (then `deletedAt` is set and `body` is empty)             |
-| `review.updated`   | `{ review }`                              | The review changed: stage, participants, decisions, lock. Built for you      |
-| `decision.created` | `{ decision }`                            | Someone decided. Guests receive only their own decisions                     |
-| `notification`     | `{ notification }`                        | A new notification for you (internal people only)                            |
-| `access.revoked`   | `{ proofId }`                             | Guests: access to that proof (or, with `null`, everything) ended             |
+| Type               | `data`                                    | When                                                                                                                                   |
+| ------------------ | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `project.created`  | `{ project }`                             | A project was created (without `myRole`; keep the role you already know)                                                               |
+| `project.updated`  | `{ project }`                             | Renamed, archived, unarchived, or members changed                                                                                      |
+| `project.removed`  | `{ projectId }`                           | The project was deleted, or you were removed from it                                                                                   |
+| `folder.created`   | `{ folder }`                              | A folder was added                                                                                                                     |
+| `folder.updated`   | `{ folder }`                              | Renamed, moved or reordered                                                                                                            |
+| `folder.deleted`   | `{ folderId, projectId }`                 | Deleted; its proofs moved to the top level                                                                                             |
+| `proof.created`    | `{ proof }`                               | An upload created a proof                                                                                                              |
+| `proof.updated`    | `{ proof }`                               | Renamed, moved, new current version, or its version finished preparing                                                                 |
+| `proof.deleted`    | `{ proofId, projectId }`                  | Deleted                                                                                                                                |
+| `version.created`  | `{ version }`                             | A new version was uploaded (it starts `queued`)                                                                                        |
+| `render.progress`  | `{ versionId, proofId, progress, stage }` | Preparation progress, 0–1, at most twice a second. `stage: "needs_client"`: a video or audio version waits for a browser to prepare it |
+| `render.ready`     | `{ version }`                             | Previews, tiles and text are ready                                                                                                     |
+| `render.failed`    | `{ version }`                             | Preparation failed; `version.renderError.code` says why                                                                                |
+| `thread.created`   | `{ thread }`                              | A thread was started, or carried to a new version (`carriedFromId` set)                                                                |
+| `thread.updated`   | `{ thread }`                              | Resolved, reopened, moved, recolored or visibility changed (every placement)                                                           |
+| `thread.deleted`   | `{ threadId, proofId, versionId }`        | A carried placement was left behind on the earlier version                                                                             |
+| `comment.created`  | `{ comment, proofId }`                    | A reply. `comment.threadId` is the conversation's root thread id                                                                       |
+| `comment.updated`  | `{ comment, proofId }`                    | Edited, or deleted (then `deletedAt` is set and `body` is empty)                                                                       |
+| `review.updated`   | `{ review }`                              | The review changed: stage, participants, decisions, lock. Built for you                                                                |
+| `decision.created` | `{ decision }`                            | Someone decided. Guests receive only their own decisions                                                                               |
+| `notification`     | `{ notification }`                        | A new notification for you (internal people only)                                                                                      |
+| `access.revoked`   | `{ proofId }`                             | Guests: access to that proof (or, with `null`, everything) ended                                                                       |
 
 ### Guests
 

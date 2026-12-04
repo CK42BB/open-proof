@@ -2,7 +2,7 @@
 // File and color information (PRD F-17, U-5): what was uploaded, by whom, and the facts a
 // designer checks first. Values describe the source file; the preview is always sRGB.
 import { AlertTriangle } from 'lucide-react';
-import type { User, Version } from '@opensuite/proof-shared';
+import { formatMs, fpsLabel, type User, type Version } from '@opensuite/proof-shared';
 import { nameOf } from '../lib/directory';
 import { formatBytes, fullTime, ptToIn, ptToMm, relativeTime } from '../lib/format';
 import { t } from '../lib/i18n';
@@ -25,34 +25,69 @@ export function InfoPanel({
     [t('File'), v.originalName],
     [t('Size'), formatBytes(v.size)],
     [t('Type'), v.mime],
-    ...(v.viewer === 'pdf'
+    ...(v.media
       ? ([
-          [t('Pages'), String(v.pageCount)],
-          [
-            t('Page size'),
-            p
-              ? t('{w} × {h} mm ({wi} × {hi} in)', {
-                  w: ptToMm(p.w),
-                  h: ptToMm(p.h),
-                  wi: ptToIn(p.w),
-                  hi: ptToIn(p.h),
-                })
-              : null,
-          ],
-        ] as Array<[string, string | null]>)
-      : ([
+          [t('Duration'), formatMs(v.media.durationMs)],
           [
             t('Dimensions'),
             v.width && v.height ? t('{w} × {h} px', { w: v.width, h: v.height }) : null,
           ],
-          [t('Resolution'), v.dpi ? t('{n} dpi', { n: v.dpi }) : null],
-          [t('Color mode'), v.colorMode],
-          [t('Color profile'), v.iccProfileName ?? (v.colorMode ? t('None embedded') : null)],
-          [t('Bit depth'), v.bitDepth ? t('{n}-bit', { n: v.bitDepth }) : null],
-          ...(v.pageCount > 1
-            ? ([[t('Pages'), String(v.pageCount)]] as Array<[string, string | null]>)
-            : []),
-        ] as Array<[string, string | null]>)),
+          [
+            t('Frame rate'),
+            v.media.fpsNum && v.media.fpsDen
+              ? v.media.vfr
+                ? t('{fps} fps, variable', { fps: fpsLabel(v.media.fpsNum, v.media.fpsDen) })
+                : t('{fps} fps', { fps: fpsLabel(v.media.fpsNum, v.media.fpsDen) })
+              : null,
+          ],
+          [t('Frames'), v.media.frameCount ? String(v.media.frameCount) : null],
+          [
+            t('Start timecode'),
+            v.media.startTimecode
+              ? v.media.dropFrame
+                ? t('{tc} (drop frame)', { tc: v.media.startTimecode })
+                : v.media.startTimecode
+              : null,
+          ],
+          [t('Video codec'), v.media.videoCodec],
+          [t('Audio codec'), v.media.audioCodec],
+          [
+            t('Previews made by'),
+            v.media.producedBy === 'server'
+              ? t('This server (ffmpeg)')
+              : t('{name}’s browser', {
+                  name: nameOf(users, v.media.producedBy.replace(/^client:/, '')) ?? t('Someone'),
+                }),
+          ],
+        ] as Array<[string, string | null]>)
+      : v.viewer === 'pdf'
+        ? ([
+            [t('Pages'), String(v.pageCount)],
+            [
+              t('Page size'),
+              p
+                ? t('{w} × {h} mm ({wi} × {hi} in)', {
+                    w: ptToMm(p.w),
+                    h: ptToMm(p.h),
+                    wi: ptToIn(p.w),
+                    hi: ptToIn(p.h),
+                  })
+                : null,
+            ],
+          ] as Array<[string, string | null]>)
+        : ([
+            [
+              t('Dimensions'),
+              v.width && v.height ? t('{w} × {h} px', { w: v.width, h: v.height }) : null,
+            ],
+            [t('Resolution'), v.dpi ? t('{n} dpi', { n: v.dpi }) : null],
+            [t('Color mode'), v.colorMode],
+            [t('Color profile'), v.iccProfileName ?? (v.colorMode ? t('None embedded') : null)],
+            [t('Bit depth'), v.bitDepth ? t('{n}-bit', { n: v.bitDepth }) : null],
+            ...(v.pageCount > 1
+              ? ([[t('Pages'), String(v.pageCount)]] as Array<[string, string | null]>)
+              : []),
+          ] as Array<[string, string | null]>)),
     [t('SHA-256'), v.sha256],
   ];
   return (

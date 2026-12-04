@@ -1,0 +1,228 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Video and audio proofs: the stage, timeline, transport and waveform. Viewer tokens only near
+   the work; chrome stays neutral. */
+
+.media-viewer {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.media-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.media-viewer:fullscreen {
+  background: var(--viewer-black);
+}
+
+/* The video sits at page size and moves with the viewport, under the annotation layer. */
+.stage-media {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.stage-media .stage-video {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(var(--pw) * 1px);
+  height: calc(var(--ph) * 1px);
+  transform: translate(calc(var(--px) * 1px), calc(var(--py) * 1px)) scale(var(--z));
+  transform-origin: 0 0;
+  object-fit: fill;
+}
+
+/* Timeline */
+.timeline {
+  padding: var(--space-2) var(--space-3) 0;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+}
+.timeline-track {
+  position: relative;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  cursor: pointer;
+  touch-action: none;
+}
+.timeline-track:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--bg);
+}
+@media (pointer: coarse) {
+  .timeline-track {
+    height: 44px;
+  }
+}
+.timeline-head {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+  pointer-events: none;
+}
+.timeline-range {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--brand-soft);
+  border-left: 2px solid var(--text-soft);
+  border-right: 2px solid var(--text-soft);
+  pointer-events: none;
+}
+.timeline-mark {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: var(--radius-pill);
+  background: var(--ann);
+  /* --text contrasts with the track in both themes (status is never color alone). */
+  border: 2px solid var(--text);
+  cursor: pointer;
+}
+/* A larger, invisible hit area around each marker. */
+.timeline-mark::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+.timeline-mark.range {
+  height: 8px;
+  margin: -4px 0 0 0;
+  border-radius: var(--radius-sm);
+  border-width: 1px;
+}
+.timeline-mark.internal {
+  border-style: dashed;
+}
+/* Resolved: a hollow ring, not a fainter dot. */
+.timeline-mark.resolved {
+  background: var(--bg-sunken);
+}
+.timeline-mark.active {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+  z-index: 1;
+}
+.timeline-hover {
+  position: absolute;
+  bottom: calc(100% + var(--space-2));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  pointer-events: none;
+  z-index: 2;
+}
+.timeline-thumb {
+  display: block;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+  background-repeat: no-repeat;
+}
+.timeline-time {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--text);
+  color: var(--bg);
+  font-size: var(--size-tiny);
+}
+
+/* Transport */
+.transport {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg);
+}
+.transport .time-display {
+  min-width: 0;
+  font-family: var(--font-mono);
+}
+.transport .btn.active {
+  border-color: var(--text-soft);
+  background: var(--bg-active);
+}
+.transport .volume {
+  width: 80px;
+}
+.range-controls {
+  gap: var(--space-1);
+}
+
+/* Audio: the waveform sits on a chrome card inside the viewer surround, so its title, controls
+   and focus rings have the theme's contrast on every background. */
+.audio-viewer {
+  justify-content: space-between;
+}
+.audio-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: var(--space-5) var(--space-4);
+}
+.audio-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: var(--shadow-md);
+}
+.audio-title {
+  margin: 0;
+  font-size: var(--size-h3);
+}
+.audio-wave .timeline {
+  padding: 0;
+  border: 0;
+}
+.timeline-audio .timeline-track {
+  height: 160px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+}
+.timeline-audio .timeline-mark.range {
+  top: 0;
+  bottom: 0;
+  height: auto;
+  margin: 0;
+  border-radius: 0;
+  border: 0;
+  border-top: 4px solid var(--ann);
+  border-bottom: 4px solid var(--ann);
+  background: transparent;
+  box-shadow:
+    inset 2px 0 0 var(--text),
+    inset -2px 0 0 var(--text);
+}
+.waveform-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--text-soft);
+  pointer-events: none;
+}
+
+@media (max-width: 760px) {
+  .transport .volume {
+    display: none;
+  }
+}

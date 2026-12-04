@@ -21,6 +21,7 @@ export type Format =
   | 'webm'
   | 'wav'
   | 'mp3'
+  | 'aac'
   | 'ogg'
   | 'flac'
   | 'ooxml'
@@ -33,7 +34,7 @@ export type Format =
   | 'unknown';
 
 /** Which renderer handles a format in this release. Others are rejected with guidance. */
-export type RendererKind = 'image' | 'svg' | 'pdf';
+export type RendererKind = 'image' | 'svg' | 'pdf' | 'psd' | 'media';
 
 const RENDERERS: Partial<Record<Format, RendererKind>> = {
   png: 'image',
@@ -44,7 +45,30 @@ const RENDERERS: Partial<Record<Format, RendererKind>> = {
   avif: 'image',
   svg: 'svg',
   pdf: 'pdf',
+  psd: 'psd',
+  psb: 'psd',
+  // Video and audio: browsers decode (ADR 0008). The server only sniffs the container, unless
+  // an admin supplied ffmpeg.
+  mp4: 'media',
+  mov: 'media',
+  webm: 'media',
+  m4a: 'media',
+  mp3: 'media',
+  aac: 'media',
+  wav: 'media',
+  ogg: 'media',
+  flac: 'media',
 };
+
+/** Formats that are audio unless the file turns out to carry a video track. */
+export const AUDIO_FORMATS: ReadonlySet<Format> = new Set([
+  'm4a',
+  'mp3',
+  'aac',
+  'wav',
+  'ogg',
+  'flac',
+]);
 
 export const MIME: Record<Format, string> = {
   pdf: 'application/pdf',
@@ -64,6 +88,7 @@ export const MIME: Record<Format, string> = {
   webm: 'video/webm',
   wav: 'audio/wav',
   mp3: 'audio/mpeg',
+  aac: 'audio/aac',
   ogg: 'audio/ogg',
   flac: 'audio/flac',
   ooxml: 'application/vnd.openxmlformats-officedocument',
@@ -89,6 +114,20 @@ export const SUPPORTED_EXTENSIONS = [
   'svg',
   'pdf',
   'ai',
+  'psd',
+  'psb',
+  'mp4',
+  'm4v',
+  'mov',
+  'webm',
+  'mp3',
+  'm4a',
+  'aac',
+  'wav',
+  'ogg',
+  'oga',
+  'opus',
+  'flac',
 ] as const;
 
 const INDD_GUID = Buffer.from('0606edf5d81d46e5bd31efe7fe74b71d', 'hex');
@@ -153,6 +192,8 @@ export function sniff(head: Buffer): Format {
   if (ascii(b, 0, 4) === 'fLaC') return 'flac';
   if (ascii(b, 0, 3) === 'ID3') return 'mp3';
   if (b[0] === 0xff && (b[1]! & 0xe0) === 0xe0 && (b[1]! & 0x06) !== 0) return 'mp3';
+  // ADTS AAC: sync word, layer bits 00.
+  if (b[0] === 0xff && (b[1]! & 0xf6) === 0xf0) return 'aac';
   if (ascii(b, 0, 4) === 'PK\x03\x04') return sniffZip(b);
   if (b.subarray(0, 16).equals(INDD_GUID)) return 'indd';
   return sniffText(b);

@@ -35,12 +35,14 @@ import {
 
 /** Rendition paths a worker can produce; anything else is refused before touching storage. */
 const RENDITION_PATH =
-  /^[0-9A-Z]{26}\/p\d{1,5}\/(preview\.webp|thumb\.webp|text\.json|image\.dzi|image_files\/\d{1,2}\/\d{1,5}_\d{1,5}\.webp)$/;
+  /^[0-9A-Z]{26}\/(p\d{1,5}\/(preview\.webp|thumb\.webp|text\.json|image\.dzi|image_files\/\d{1,2}\/\d{1,5}_\d{1,5}\.webp)|m\/(poster\.(webp|jpg)|sprite-\d{1,4}\.(webp|jpg)|peaks\.json|proxy\.webm))$/;
 
 const TYPES: Record<string, string> = {
   webp: 'image/webp',
   json: 'application/json',
   dzi: 'application/xml',
+  webm: 'video/webm',
+  jpg: 'image/jpeg',
 };
 
 /** Headers for user-derived content: never sniffed, never scripted, never framed. */
@@ -205,6 +207,15 @@ export function proofRoutes(app: FastifyInstance, ctx: Ctx) {
     },
     {
       method: 'GET',
+      url: '/api/v1/versions/:id/play',
+      summary:
+        'Video and audio: the original, inline, for playback (Range requests). Needs view access only',
+      tags: ['proofs'],
+      auth: 'user',
+      guests: true,
+    },
+    {
+      method: 'GET',
       url: '/api/v1/versions/:id/r/{path}',
       summary:
         'A rendition (preview, thumbnail, text layer, Deep Zoom descriptor or tile); URLs come from the version',
@@ -288,10 +299,49 @@ export function proofRoutes(app: FastifyInstance, ctx: Ctx) {
     contentHeaders(reply);
     reply
       .header('Content-Type', TYPES[rel.split('.').pop()!] ?? 'application/octet-stream')
-      .header('Content-Length', String(st.size))
       .header('Cache-Control', 'private, max-age=31536000, immutable');
-    return reply.send(await ctx.storage.get(key));
+    // Proxies are played, so they're seekable.
+    return sendRanged(reply, req.headers.range, st.size, (r) => ctx.storage.get(key, r));
   });
+
+  // Video and audio play from the original, inline, with byte ranges for seeking. Playing is
+  // viewing: it needs view access only, isn't logged as a download, and never shows a
+  // download prompt (ADR 0013).
+  app.get('/versions/:id/play', fileRoute, async (req, reply) => {
+    const principal = callerOf(req);
+    const vc = await versionAccess(ctx, principal, (req.params as { id: string }).id);
+    if (!/^(video|audio)\//.test(vc.version.mime)) throw notFound('File');
+    const st = await ctx.storage.stat(vc.version.source_key);
+    if (!st) throw notFound('File');
+    contentHeaders(reply);
+    reply
+      .header('Content-Type', vc.version.mime)
+      .header('Content-Disposition', 'inline')
+      .header('Cache-Control', 'private, max-age=31536000, immutable');
+    return sendRanged(reply, req.headers.range, st.size, (r) =>
+      ctx.storage.get(vc.version.source_key, r),
+    );
+  });
+}
+
+async function sendRanged(
+  reply: FastifyReply,
+  header: string | undefined,
+  size: number,
+  get: (r?: { start: number; end: number }) => Promise<NodeJS.ReadableStream>,
+) {
+  reply.header('Accept-Ranges', 'bytes');
+  const range = parseRange(header, size);
+  if (range === 'invalid') return reply.code(416).header('Content-Range', `bytes */${size}`).send();
+  if (range) {
+    reply
+      .code(206)
+      .header('Content-Range', `bytes ${range.start}-${range.end}/${size}`)
+      .header('Content-Length', String(range.end - range.start + 1));
+    return reply.send(await get(range));
+  }
+  reply.header('Content-Length', String(size));
+  return reply.send(await get());
 }
 
 export function parseRange(header: string | undefined, size: number) {

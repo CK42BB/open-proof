@@ -180,6 +180,25 @@ export class RenderQueue {
       await this.fail(job, version, proof.project_id, new RenderError('unsupported_format'));
       return;
     }
+    if (renderer === 'media' && !ctx.config.ffmpeg) {
+      // No server decoders (ADR 0008): the uploader's browser (or the first internal viewer)
+      // reads the file and sends poster, scrub thumbnails, waveform and metadata.
+      await ctx.db
+        .updateTable('proof_versions')
+        .set({ render_status: 'needs_client', render_error_code: null, render_error_detail: null })
+        .where('id', '=', version.id)
+        .execute();
+      await this.finishJob(job.id, 'done', null);
+      const v = await versionDto(ctx, version.id);
+      await publishToProof(ctx, proof, 'render.progress', {
+        versionId: v.id,
+        proofId: proof.id,
+        progress: 0,
+        stage: 'needs_client',
+      });
+      await publishProof(ctx, proof.id, 'proof.updated');
+      return;
+    }
     await ctx.db
       .updateTable('proof_versions')
       .set({ render_status: 'processing' })
@@ -221,20 +240,29 @@ export class RenderQueue {
             maxInputMp: ctx.config.render.maxInputMp,
             maxPdfPages: ctx.config.render.maxPdfPages,
           },
+          ...(renderer === 'media' && ctx.config.ffmpeg
+            ? {
+                ffmpeg: {
+                  ffmpeg: ctx.config.ffmpeg.ffmpeg,
+                  ffprobe: ctx.config.ffmpeg.ffprobe,
+                  alwaysProxy: ctx.config.ffmpeg.alwaysProxy,
+                },
+              }
+            : {}),
         },
-        { timeoutS: ctx.config.render.timeoutS, memoryMb: ctx.config.render.memoryMb },
+        {
+          timeoutS:
+            renderer === 'media' && ctx.config.ffmpeg
+              ? ctx.config.ffmpeg.timeoutS
+              : ctx.config.render.timeoutS,
+          memoryMb: ctx.config.render.memoryMb,
+        },
         progress,
       );
       if (this.stopped) return this.requeue(job);
       await this.store(job, version, outDir, output);
       await this.finishJob(job.id, 'done', null);
-      const v = await versionDto(ctx, version.id);
-      await publishToProof(ctx, proof, 'render.ready', { version: v });
-      await publishProof(ctx, proof.id, 'proof.updated');
-      for (const hook of this.hooks)
-        await hook(version.id).catch((err) =>
-          ctx.log.error({ err, versionId: version.id }, 'render hook failed'),
-        );
+      await this.ready(version.id, proof);
     } catch (err) {
       if (this.stopped) return this.requeue(job);
       const e =
@@ -267,6 +295,16 @@ export class RenderQueue {
     } finally {
       await rm(tmp, { recursive: true, force: true }).catch(() => {});
     }
+  }
+
+  /** Announce a version that just became ready, then run the ready hooks (carry-forward…). */
+  async ready(versionId: string, proof: { id: string; project_id: string }) {
+    const { ctx } = this;
+    const v = await versionDto(ctx, versionId);
+    await publishToProof(ctx, proof, 'render.ready', { version: v });
+    await publishProof(ctx, proof.id, 'proof.updated');
+    for (const hook of this.hooks)
+      await hook(versionId).catch((err) => ctx.log.error({ err, versionId }, 'render hook failed'));
   }
 
   private async requeue(job: RenderJobsTable) {
@@ -338,7 +376,7 @@ export class RenderQueue {
         bytes: 0,
         mime: f.mime,
         produced_by: 'server',
-        meta_json: tiles ? JSON.stringify({ tiles }) : '{}',
+        meta_json: JSON.stringify({ ...(f.meta ?? {}), ...(tiles ? { tiles } : {}) }),
         created_at: now,
       });
     }
@@ -363,6 +401,9 @@ export class RenderQueue {
           dpi: m.dpi,
           bit_depth: m.bitDepth,
           page_sizes_json: JSON.stringify(m.pageSizes),
+          ...(m.media !== undefined
+            ? { media_json: m.media ? JSON.stringify(m.media) : null }
+            : {}),
         })
         .where('id', '=', version.id)
         .execute();
@@ -374,7 +415,7 @@ export class RenderQueue {
       if (proof?.current_version_id === version.id)
         await trx
           .updateTable('proofs')
-          .set({ kind: kindFor(version.format), updated_at: now })
+          .set({ kind: kindFor(version.format, m.media ?? null), updated_at: now })
           .where('id', '=', version.proof_id)
           .execute();
     });

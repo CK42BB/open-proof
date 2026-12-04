@@ -7,12 +7,34 @@ export function renderErrorMessage(code: RenderErrorCode, detail: Record<string,
   switch (code) {
     case 'unsupported_format':
       return t(
-        'We can’t review this kind of file yet. Upload an image, an SVG, a PDF or an .ai file saved with PDF compatibility.',
+        'We can’t review this kind of file yet. Upload an image, an SVG, a PDF, an .ai or .psd file, a video or an audio file.',
       );
     case 'ai_no_pdf_compat':
       return t(
         'This .ai file was saved without PDF compatibility. Save it again with “Create PDF Compatible File” turned on, then upload it.',
       );
+    case 'psd_no_composite':
+      return t(
+        // Nominative: names the app whose setting fixes the file (the brand corpus §2 example).
+        'This PSD has no flattened preview. In Photoshop, turn on Maximize Compatibility when saving, then upload it again.', // brand-check-ignore: nominative fix instruction
+      );
+    case 'codec_unsupported_in_browser':
+      return t(
+        '{browser} can’t play this file’s {codec} video. Export it as H.264 MP4 or VP9 WebM and upload it again, open it in a browser that plays it, or ask your admin to set up ffmpeg so the server makes a playable copy.',
+        {
+          browser:
+            typeof detail.browser === 'string' && detail.browser !== 'this browser'
+              ? detail.browser
+              : t('This browser'),
+          codec: String(detail.codec ?? '?'),
+        },
+      );
+    case 'needs_ffmpeg':
+      return t(
+        'This server’s ffmpeg couldn’t process the file. Ask your admin to check the ffmpeg setup.',
+      );
+    case 'variable_frame_rate':
+      return t('Variable frame rate: frame numbers are approximate, so comments are kept by time.');
     case 'pdf_encrypted':
       return t('This PDF is password-protected. Remove the password and upload it again.');
     case 'too_many_pixels':

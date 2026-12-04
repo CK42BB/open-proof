@@ -26,16 +26,21 @@ export async function request<T = unknown>(
   method: string,
   path: string,
   body?: Json,
-  opts: { signal?: AbortSignal; quiet401?: boolean } = {},
+  opts: {
+    signal?: AbortSignal;
+    quiet401?: boolean;
+    raw?: { body: Blob | string; type: string };
+  } = {},
 ): Promise<T> {
   const headers: Record<string, string> = { [product.csrfHeader]: '1' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (opts.raw) headers['Content-Type'] = opts.raw.type;
   let res: Response;
   try {
     res = await fetch(`/api/v1${path}`, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: opts.raw ? opts.raw.body : body === undefined ? undefined : JSON.stringify(body),
       credentials: 'same-origin',
       signal: opts.signal,
     });
@@ -75,6 +80,9 @@ export const api = {
   post: <T = unknown>(p: string, b: Json = {}) => request<T>('POST', p, b),
   patch: <T = unknown>(p: string, b: Json = {}) => request<T>('PATCH', p, b),
   del: <T = unknown>(p: string) => request<T>('DELETE', p),
+  /** A raw request body (files), with its own content type. */
+  putRaw: <T = unknown>(p: string, body: Blob | string, type: string) =>
+    request<T>('PUT', p, undefined, { raw: { body, type } }),
 };
 
 export const errorMessage = (err: unknown) =>

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { makeImage, makePdf, SAMPLE_SVG } from '../../test/fixtures.js';
+import { makeImage, makePdf, makePsd, SAMPLE_SVG } from '../../test/fixtures.js';
 import { iccDescription } from './renderers/icc.js';
 import { sanitizeSvg } from './renderers/svg.js';
 import { runIsolated } from './runner.js';
@@ -170,6 +170,38 @@ describe('pdf renderer', () => {
       render('junk.pdf', Buffer.from('%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF')),
       'corrupt',
     );
+  });
+});
+
+describe('psd renderer', () => {
+  const psd = makePsd;
+
+  it('renders the flattened composite through the image pipeline', async () => {
+    const { out } = await render('art.psd', await psd({ composite: true }));
+    expect(out.meta).toMatchObject({ pageCount: 1, width: 300, height: 200, colorMode: 'RGB' });
+    expect(out.files.map((f) => f.kind).sort()).toEqual(['preview', 'thumb']);
+  });
+
+  it('reads large-document (.psb) files too', async () => {
+    const { out } = await render('art.psb', await psd({ composite: true, psb: true }));
+    expect(out.meta.pageSizes).toEqual([{ w: 300, h: 200 }]);
+  });
+
+  it('explains files saved without Maximize Compatibility', async () => {
+    await failsWith(render('nocomp.psd', await psd({ composite: false })), 'psd_no_composite');
+  });
+
+  it('checks the pixel limit from the header before decoding', async () => {
+    const bytes = await psd({ composite: true });
+    // Claim 60,000 × 60,000 in the header.
+    bytes.writeUInt32BE(60_000, 14);
+    bytes.writeUInt32BE(60_000, 18);
+    await failsWith(render('huge.psd', bytes), 'too_many_pixels');
+  });
+
+  it('reports damaged files', async () => {
+    const bytes = await psd({ composite: true });
+    await failsWith(render('cut.psd', bytes.subarray(0, 60)), 'corrupt');
   });
 });
 

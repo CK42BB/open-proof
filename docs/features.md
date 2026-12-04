@@ -95,6 +95,16 @@ Every version keeps its uploader, time, note, original file and SHA-256. Uploadi
 
 Side by side (zoom and pan together), overlay with an opacity slider, or a swipe divider you can drag or move with the arrow keys.
 
+## 9. Video and audio
+
+![A rectangle on one frame and a range comment on the timeline](images/screenshots/video.png)
+
+![A range comment on an audio waveform](images/screenshots/audio.png)
+
+Frame-accurate comments on video: draw on a paused frame, or comment on a range between in and out marks. SMPTE timecode (drop-frame when the file says so), frame numbers or seconds; J/K/L shuttle, frame steps, loops, scrub thumbnails on the timeline. Audio gets a zoomable waveform with range comments. Browsers do the decoding, so no codecs ship with the server; an ffmpeg your admin provides makes playable copies of formats browsers can't play, such as ProRes.
+
+Photoshop files (.psd, .psb) are reviewed from their flattened image.
+
 ## More screenshots
 
 | Dark theme                           | On a phone                               | Keyboard placement                           |
@@ -109,7 +119,6 @@ Side by side (zoom and pan together), overlay with an opacity slider, or a swipe
 
 | Milestone | What                                                                                |
 | --------- | ----------------------------------------------------------------------------------- |
-| M3        | Video and audio with frame-accurate comments, layered design files                  |
 | M4        | Multi-stage workflows, approval certificates, search, retention, backup and restore |
 | M5        | Scoped API tokens, webhooks, a CLI uploader, importers from other proofing tools    |
 
@@ -118,5 +127,5 @@ The [build plan](PLAN.md) has the details.
 ## What we deliberately don't do
 
 - **No color-accurate or contract proofing claims.** Screens vary; OpenProof shows you the file faithfully in sRGB and tells you when color is approximate.
-- **No bundled video codecs.** Browsers decode media; server conversion uses an ffmpeg your admin provides (M3).
+- **No bundled video codecs.** Browsers decode media; server conversion uses an ffmpeg your admin provides.
 - **No calls home.** OpenProof makes no outbound requests unless you configure them.

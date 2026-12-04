@@ -4,7 +4,9 @@
 // no secrets and starts with an empty environment. Any crash here can't reach the server.
 import type { RenderErrorCode } from '@opensuite/proof-shared';
 import { renderImage } from './renderers/image.js';
+import { renderMedia } from './renderers/media.js';
 import { renderPdf } from './renderers/pdf.js';
+import { renderPsd } from './renderers/psd.js';
 import { renderSvg } from './renderers/svg.js';
 import { RenderError, type RenderOutput, type WorkerJob, type WorkerMessage } from './types.js';
 
@@ -15,7 +17,12 @@ const send = (m: WorkerMessage) =>
   });
 
 async function run(job: WorkerJob): Promise<RenderOutput> {
-  if (job.renderer === 'image' || job.renderer === 'svg') {
+  if (
+    job.renderer === 'image' ||
+    job.renderer === 'svg' ||
+    job.renderer === 'psd' ||
+    job.renderer === 'media'
+  ) {
     const sharp = (await import('sharp')).default;
     // One libvips thread per job: the parent runs several jobs side by side.
     sharp.concurrency(1);
@@ -35,6 +42,11 @@ async function run(job: WorkerJob): Promise<RenderOutput> {
       return renderSvg(job.src, job.limits, job.outDir, progress);
     case 'pdf':
       return renderPdf(job.src, job.limits, job.outDir, progress);
+    case 'psd':
+      return renderPsd(job.src, job.format, job.limits, job.outDir, progress);
+    case 'media':
+      if (!job.ffmpeg) throw new RenderError('needs_ffmpeg');
+      return renderMedia(job.src, job.format, job.ffmpeg, job.outDir, progress);
   }
 }
 

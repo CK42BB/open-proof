@@ -40,6 +40,7 @@ describe('sniff', () => {
     ['FLAC', pad(bytes('fLaC')), 'flac'],
     ['MP3 ID3', pad(bytes('ID3')), 'mp3'],
     ['MP3 frame sync', pad(bytes([0xff, 0xfb, 0x90, 0x00])), 'mp3'],
+    ['AAC ADTS', pad(bytes([0xff, 0xf1, 0x50, 0x80])), 'aac'],
     ['OOXML', zipWith('[Content_Types].xml'), 'ooxml'],
     ['ODF', zipWith('mimetype'), 'odf'],
     ['HTML package', zipWith('banner/index.html'), 'html-package'],
@@ -97,17 +98,38 @@ describe('classify', () => {
     });
   });
 
-  it('rejects formats this release does not review yet', () => {
+  it('accepts PSD, video and audio (M3)', () => {
     expect(classify(pad(bytes('8BPS', [0, 1])), 'a.psd')).toMatchObject({
+      ok: true,
+      format: 'psd',
+      renderer: 'psd',
+    });
+    expect(classify(pad(bytes('8BPS', [0, 2])), 'a.psb')).toMatchObject({
+      ok: true,
+      renderer: 'psd',
+    });
+    expect(classify(ftyp('isom'), 'clip.mp4')).toMatchObject({ ok: true, renderer: 'media' });
+    expect(classify(ftyp('qt  '), 'clip.mov')).toMatchObject({ ok: true, format: 'mov' });
+    expect(classify(pad(bytes([0xff, 0xf1, 0x50, 0x80])), 'a.aac')).toMatchObject({
+      ok: true,
+      renderer: 'media',
+    });
+    expect(classify(pad(bytes('fLaC')), 'a.flac')).toMatchObject({ ok: true, renderer: 'media' });
+  });
+
+  it('rejects formats this release does not review yet', () => {
+    expect(classify(pad(bytes('BM', [0x80, 0, 0, 0])), 'a.bmp')).toMatchObject({
       ok: false,
       code: 'unsupported_format',
     });
-    expect(classify(ftyp('isom'), 'clip.mp4')).toMatchObject({ ok: false, format: 'mp4' });
+    expect(classify(ftyp('heic'), 'a.heic')).toMatchObject({ ok: false, format: 'heic' });
   });
 
   it('checks extensions before accepting bytes', () => {
     expect(isSupportedExtension('Final v2.PDF')).toBe(true);
-    expect(isSupportedExtension('clip.mov')).toBe(false);
+    expect(isSupportedExtension('clip.mov')).toBe(true);
+    expect(isSupportedExtension('voice.opus')).toBe(true);
+    expect(isSupportedExtension('deck.key')).toBe(false);
     expect(isSupportedExtension('noext')).toBe(false);
   });
 });

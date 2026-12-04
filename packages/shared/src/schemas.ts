@@ -61,6 +61,7 @@ export const UpdateProfileInput = z
         emailNotifications: z.boolean(),
         emailDelayMinutes: z.number().int().min(0).max(1440),
         quietHours: z.object({ enabled: z.boolean(), start: hhmm, end: hhmm }),
+        timeDisplay: z.enum(['timecode', 'frames', 'seconds']),
       })
       .partial(),
   })
@@ -151,6 +152,12 @@ export const Mentions = z
   .max(20)
   .default([]);
 
+/** An inclusive time range; start = end is an instant. */
+export const TimeRange = (max: number) =>
+  z
+    .object({ start: z.number().int().min(0).max(max), end: z.number().int().min(0).max(max) })
+    .refine((r) => r.end >= r.start, { message: 'The range ends before it starts.' });
+
 export const CreateThreadInput = z.object({
   page: z.number().int().min(0).max(100_000).default(0),
   /** Omit for a general comment that isn't placed on the artwork. */
@@ -159,6 +166,10 @@ export const CreateThreadInput = z.object({
     .nullable()
     .default(null),
   shape: Shape.nullable().default(null),
+  /** Video: a frame (start = end) or an inclusive range. */
+  frames: TimeRange(10_000_000).nullable().default(null),
+  /** Audio: an instant (start = end) or a range, in milliseconds. */
+  ms: TimeRange(86_400_000).nullable().default(null),
   color: annotationColor.default(1),
   visibility: z.enum(['everyone', 'internal']).default('everyone'),
   body: commentBody,

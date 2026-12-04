@@ -33,6 +33,7 @@ import { uploadRoutes } from './modules/uploads/routes.js';
 import { notificationRoutes } from './modules/notifications/routes.js';
 import { sharingRoutes } from './modules/sharing/routes.js';
 import { workflowRoutes } from './modules/workflow/routes.js';
+import { mediaRoutes } from './modules/media/routes.js';
 import { versionReady } from './modules/workflow/service.js';
 import { createRequire } from 'node:module';
 import { Tasks } from './lib/tasks.js';
@@ -197,6 +198,7 @@ export async function buildApp(
       uploadRoutes(api, ctx);
       reviewRoutes(api, ctx);
       workflowRoutes(api, ctx);
+      mediaRoutes(api, ctx);
       sharingRoutes(api, ctx);
       notificationRoutes(api, ctx);
       const spec = buildOpenApi(ctx.routeDocs, config.publicUrl);

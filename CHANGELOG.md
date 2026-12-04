@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Video, audio and PSD review (milestone M3):
+  - Video (MP4, MOV, M4V, WebM) and audio (MP3, M4A, AAC, WAV, OGG, Opus, FLAC). Browsers decode; the uploader's browser prepares the poster, scrub thumbnails, waveform and metadata (ADR 0008). An optional, admin-supplied ffmpeg (`OPROOF_FFMPEG_PATH`) prepares them on the server instead and makes VP9/Opus WebM copies of formats browsers can't play.
+  - Frame-accurate playback (requestVideoFrameCallback), comments on a frame or a range, shapes that belong to their frame, rational frame rates, SMPTE timecode with drop-frame from the file's timecode track, J/K/L shuttle, frame steps, in/out loop, timeline markers and scrub thumbnails, zoomable audio waveform, a time display preference.
+  - Timed comments carry to new versions, clamped and flagged when the frame rate or length changed.
+  - Photoshop files (.psd, .psb) from their flattened image, with a clear message when it's missing.
+  - `GET /versions/:id/play` and the derivatives API; `frames`/`ms` anchors on threads.
+  - Policies the PRD doesn't settle are in ADR 0013 (proposed).
 - Review loop (milestone M2):
   - **Send for review** to teammates or any email address; unknown emails become guests. Rules: everyone, any one, decision maker only, or a number of approvals; optional due date and message.
   - **Guests** review without an account: a single-use sign-in link opens the proof directly, with three short first-visit tips; "Reviewing as … Not you?"; request your own invitation. Guests never see internal comments or hidden teammates. A 6-digit email code confirms identity before deciding when the confirmation is older than 24 hours.

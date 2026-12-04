@@ -10,7 +10,7 @@ If a project is missing, ask its manager to add you. Organization owners and adm
 
 ## Upload files
 
-In a project, use **Upload files**, drag files onto the page, or paste them. Each file becomes a proof. You can upload JPEG, PNG, WebP, GIF, TIFF, AVIF, SVG and PDF files, and .ai files saved with PDF compatibility.
+In a project, use **Upload files**, drag files onto the page, or paste them. Each file becomes a proof. You can upload JPEG, PNG, WebP, GIF, TIFF, AVIF, SVG and PDF files, .ai files saved with PDF compatibility, Photoshop files (.psd, .psb), video (MP4, MOV, M4V, WebM) and audio (MP3, M4A, AAC, WAV, OGG, Opus, FLAC).
 
 Large uploads show their progress in the corner. Pause them if you need the bandwidth; if your connection drops, they continue where they stopped. A file takes a few seconds to prepare after it arrives.
 
@@ -34,6 +34,22 @@ Open a proof. The artwork is in the middle, the tools on the left and the commen
 For a note about the whole file, use **Comment on the whole proof** at the bottom of the panel.
 
 **With the keyboard:** select the artwork (Tab), press Enter, move the crosshair with the arrow keys (Shift moves faster), and press Enter to place a pin. For a rectangle, ellipse or arrow, press Enter once for the first corner and again for the second.
+
+## Video and audio
+
+Your browser prepares a video's poster, scrub thumbnails and an audio file's waveform right after you upload it, so keep the page open for a few seconds. If you close it early, the next teammate who opens the proof finishes the job. Guests never wait on this.
+
+- **Play** with the button or Space. **J**, **K** and **L** play backwards, pause and play; press J or L again to go faster. Hold K and press J or L to step one frame.
+- **Step frames** with `,` and `.` (Shift: 10 frames), or with the arrow keys on the timeline.
+- **Time display:** click the time to switch between timecode, frame numbers and seconds, or set it under **Settings → Appearance → Video times**. Drop-frame timecode (`;`) is used when the file says so.
+- **Comment on a frame:** pause where you want and draw on the video like on an image; the comment belongs to that frame and shows only while it's on screen. **Comment on this frame** in the controls (or the box at the bottom of the comments panel, with **At …** ticked) leaves a comment on the moment without a position.
+- **Comment on a range:** press **I** at the start and **O** at the end (or drag along the timeline), then **Comment on the range**. **Loop** plays the range over and over.
+- **Find comments:** markers on the timeline show where they are (bars for ranges, dashed for internal ones). The comments panel sorts them by time; click one to jump there. `[` and `]` move to the previous and next comment.
+- **Audio** shows a waveform you can zoom with Ctrl/⌘ + scroll or the + and − buttons.
+
+If a video won't play, the message names the video format and what to do: usually export it as H.264 MP4 or VP9 WebM, try another browser, or ask your admin to set up ffmpeg so the server makes a playable copy. Variable-frame-rate files (common from phones) play fine; their frame numbers are approximate, so comments are kept by time.
+
+Anyone who can see a video or audio proof can play it, even when downloading the original is off.
 
 ## Reply and resolve
 
@@ -116,4 +132,4 @@ Guests see the comments meant for them, never the team's internal notes. Downloa
 
 ## Shortcuts
 
-Press `?` in the viewer for the full list. Single-key shortcuts can be turned off there.
+Press `?` in the viewer for the full list. Single-key shortcuts can be turned off there. On video and audio, J/K/L control playback, so `[` and `]` move between comments instead of J and K.
