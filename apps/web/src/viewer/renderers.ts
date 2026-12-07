@@ -64,7 +64,8 @@ export function loadBitmap(url: string): Promise<ImageBitmap | null> {
   return p;
 }
 
-function prepare(canvas: HTMLCanvasElement, view: Size) {
+/** Size a view-sized canvas for the device pixel ratio, clear it and return its context. */
+export function prepare(canvas: HTMLCanvasElement, view: Size) {
   const dpr = window.devicePixelRatio || 1;
   const w = Math.max(1, Math.round(view.w * dpr));
   const h = Math.max(1, Math.round(view.h * dpr));

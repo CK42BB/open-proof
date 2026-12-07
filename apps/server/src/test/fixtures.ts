@@ -35,6 +35,24 @@ export async function makeImage(
   return sharp(Buffer.from(svg)).flatten({ background: '#ffffff' })[format]().toBuffer();
 }
 
+/**
+ * `makeImage` with a solid block painted over one area: two versions that differ in a known
+ * place (Compare's difference view).
+ */
+export async function makeImageWithBlock(
+  w: number,
+  h: number,
+  block: { x: number; y: number; w: number; h: number },
+  format: 'png' | 'jpeg' = 'png',
+): Promise<Buffer> {
+  const sharp = (await import('sharp')).default;
+  const rect = `<svg xmlns="http://www.w3.org/2000/svg" width="${block.w}" height="${block.h}"><rect width="100%" height="100%" fill="#101010"/></svg>`;
+  const out = sharp(await makeImage(w, h, 'png')).composite([
+    { input: Buffer.from(rect), left: block.x, top: block.y },
+  ]);
+  return (format === 'png' ? out.png() : out.jpeg()).toBuffer();
+}
+
 export const SAMPLE_SVG = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">
   <script>alert(1)</script>

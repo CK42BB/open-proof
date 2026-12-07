@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Compare two versions of a proof (PRD X-1, X-2): side by side with synchronized zoom, pan
-// and page; overlay with an opacity slider; swipe with a draggable divider. Both sides use
-// the raster previews and Deep Zoom tiles, so internal people and guests see the same thing.
-// URL: /proofs/:id/compare?a=<versionId>&b=<versionId>&mode=side|overlay|swipe&page=<1-based>
+// Compare two versions of a proof (PRD X-1 to X-4): side by side with synchronized zoom, pan
+// and page; overlay with an opacity slider; swipe with a draggable divider; a per-pixel
+// difference; and, for PDFs, the words that changed. Both sides use the raster previews and
+// Deep Zoom tiles, so internal people and guests see the same thing.
+// URL: /proofs/:id/compare?a=<id>&b=<id>&mode=side|overlay|swipe|difference|text&page=<1-based>
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ChevronLeft, ChevronRight, Maximize, Minus, Plus } from 'lucide-react';
@@ -21,7 +22,18 @@ import { relativeTime } from '../lib/format';
 import { t } from '../lib/i18n';
 import { Alert, Spinner, useTitle } from '../components/ui';
 import { NotFound } from '../pages/Home';
-import { defaultPair, isMode, mapViewport, pagesFor, swipeKey, type CompareMode } from './compare';
+import {
+  defaultPair,
+  focusRect,
+  isMode,
+  mapViewport,
+  modesFor,
+  pagesFor,
+  swipeKey,
+  type CompareMode,
+} from './compare';
+import { DiffLayer, DifferencePanel, useDifference } from './CompareDifference';
+import { TextMarks, TextPanel, useTextChanges, type Change } from './CompareText';
 import { ImageDrawer, PdfDrawer, type Drawer } from './renderers';
 import './viewer.css';
 import './compare.css';
@@ -30,6 +42,8 @@ const MODE_LABELS: Record<CompareMode, () => string> = {
   side: () => t('Side by side'),
   overlay: () => t('Overlay'),
   swipe: () => t('Swipe'),
+  difference: () => t('Difference'),
+  text: () => t('Text changes'),
 };
 
 /** One canvas drawing one page of one version at a given viewport. */
@@ -200,6 +214,17 @@ export function CompareView() {
   const [opacity, setOpacity] = useState(50);
   const [swipe, setSwipe] = useState(0.5);
   const [announcement, setAnnouncement] = useState('');
+  const [sensitivity, setSensitivity] = useState(90);
+  const [diffAttempt, setDiffAttempt] = useState(0);
+  const [textAttempt, setTextAttempt] = useState(0);
+  const [selectedRegion, setSelectedRegion] = useState<number | null>(null);
+  const [selectedChange, setSelectedChange] = useState<string | null>(null);
+  /** Where to zoom once the page is on screen (from the lists of changes). */
+  const [pendingFocus, setPendingFocus] = useState<{
+    page: number;
+    side: 'a' | 'b';
+    rect: { x: number; y: number; w: number; h: number };
+  } | null>(null);
   useTitle(proof ? t('Compare · {name}', { name: proof.name }) : t('Compare'));
 
   useEffect(() => {
@@ -239,9 +264,6 @@ export function CompareView() {
     [id],
   );
 
-  const mode: CompareMode = isMode(params.get('mode'))
-    ? (params.get('mode') as CompareMode)
-    : 'side';
   const fallback = useMemo(
     () => defaultPair(versions, proof?.currentVersion?.id ?? null),
     [versions, proof],
@@ -250,6 +272,15 @@ export function CompareView() {
   const a = byId(params.get('a')) ?? byId(fallback.a);
   const b = byId(params.get('b')) ?? byId(fallback.b);
   const kindOf = (v: Version | null) => (v?.viewer === 'pdf' ? 'pdf' : 'image');
+  const available = modesFor(a?.viewer, b?.viewer);
+  const asked = params.get('mode');
+  const mode: CompareMode = isMode(asked) && available.includes(asked) ? asked : 'side';
+  // Two panes for side by side and text changes; one for the rest.
+  const sideLayout = mode === 'side' || mode === 'text';
+  // Differences are always read from the older version to the newer one.
+  const newerSide: 'a' | 'b' = (a?.number ?? 0) > (b?.number ?? 0) ? 'a' : 'b';
+  const older = newerSide === 'a' ? b : a;
+  const newer = newerSide === 'a' ? a : b;
   const pages = pagesFor(
     Math.max(0, Number(params.get('page') ?? 1) - 1),
     a?.pages.length ?? 0,
@@ -294,7 +325,7 @@ export function CompareView() {
   }, [fitKey, pageA, viewA]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // B's viewport follows A: same normalized centre, same displayed width.
-  const bView = mode === 'side' ? viewB : viewA;
+  const bView = sideLayout ? viewB : viewA;
   const vpB = useMemo(
     () =>
       vpA && pageA && pageB && viewA && bView ? mapViewport(vpA, pageA, pageB, viewA, bView) : null,
@@ -306,6 +337,72 @@ export function CompareView() {
     },
     [pageA, pageB, viewA, viewB],
   );
+
+  const diff = useDifference({
+    enabled: mode === 'difference' && !!ready,
+    pageA,
+    pageB,
+    newer: newerSide,
+    sensitivity,
+    attempt: diffAttempt,
+  });
+  const text = useTextChanges({
+    enabled: mode === 'text' && a?.renderStatus === 'ready' && b?.renderStatus === 'ready',
+    older,
+    newer,
+    attempt: textAttempt,
+  });
+  // A new pair, page or result clears the selection.
+  useEffect(() => setSelectedRegion(null), [diff.regions]);
+  useEffect(() => setSelectedChange(null), [a?.id, b?.id, mode]);
+
+  // Zoom to a change chosen from a list, after the page it's on is shown (and fitted).
+  useEffect(() => {
+    const f = pendingFocus;
+    if (!f || f.page !== pages.page || !pageA || !pageB || !viewA || !bView) return;
+    const view = f.side === 'a' ? viewA : bView;
+    const page = f.side === 'a' ? pageA : pageB;
+    const v = focusRect(f.rect, view, fit(page, view).zoom * 4, 0.75);
+    setVpA(f.side === 'a' ? v : mapViewport(v, pageB, pageA, view, viewA));
+    setPendingFocus(null);
+  }, [pendingFocus, fitKey, viewA, bView]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const selectRegion = (i: number) => {
+    const r = diff.regions[i];
+    const page = newerSide === 'a' ? pageA : pageB;
+    if (!r || !page) return;
+    setSelectedRegion(i);
+    setPendingFocus({
+      page: pages.page,
+      side: newerSide,
+      rect: { x: r.x * page.w, y: r.y * page.h, w: r.w * page.w, h: r.h * page.h },
+    });
+  };
+  const selectChange = (c: Change) => {
+    setSelectedChange(c.key);
+    if (c.page !== pages.page) setParam({ page: String(c.page + 1) });
+    if (c.focus)
+      setPendingFocus({
+        page: c.page,
+        side: c.focus.side === 'newer' ? newerSide : newerSide === 'a' ? 'b' : 'a',
+        rect: c.focus.box,
+      });
+  };
+  const textPage = text.pages.find((p) => p.page === pages.page);
+  const selectedHunk =
+    selectedChange && selectedChange.startsWith(`${pages.page}:`)
+      ? Number(selectedChange.split(':')[1])
+      : null;
+  /** Text marks for one side, when that side shows the page being compared. */
+  const marks = (side: 'a' | 'b', vp: Viewport | null) =>
+    mode === 'text' && (side === 'a' ? pages.a : pages.b) === pages.page ? (
+      <TextMarks
+        page={textPage}
+        side={side === newerSide ? 'newer' : 'older'}
+        vp={vp}
+        selected={Number.isNaN(selectedHunk) ? null : selectedHunk}
+      />
+    ) : null;
 
   const zoom = (factor: number) =>
     vpA && viewA && setVpA(zoomAt(vpA, factor, { x: viewA.w / 2, y: viewA.h / 2 }));
@@ -319,10 +416,20 @@ export function CompareView() {
           ? t('Side by side: version {a} and version {b}', { a: a.number, b: b.number })
           : m === 'overlay'
             ? t('Overlay: version {b} over version {a}', { a: a.number, b: b.number })
-            : t('Swipe: version {a} on the left, version {b} on the right', {
-                a: a.number,
-                b: b.number,
-              }),
+            : m === 'swipe'
+              ? t('Swipe: version {a} on the left, version {b} on the right', {
+                  a: a.number,
+                  b: b.number,
+                })
+              : m === 'difference'
+                ? t('Difference: pixels that changed from version {a} to version {b}', {
+                    a: older!.number,
+                    b: newer!.number,
+                  })
+                : t('Text changes: words that changed from version {a} to version {b}', {
+                    a: older!.number,
+                    b: newer!.number,
+                  }),
       );
   };
 
@@ -397,7 +504,7 @@ export function CompareView() {
             {picker('a', a)}
             {picker('b', b)}
             <fieldset className="segmented" aria-label={t('Compare mode')}>
-              {(['side', 'overlay', 'swipe'] as const).map((m) => (
+              {available.map((m) => (
                 <label key={m} className={mode === m ? 'on' : ''}>
                   <input
                     type="radio"
@@ -512,7 +619,7 @@ export function CompareView() {
               <Alert>{t('One of these versions has no preview to compare.')}</Alert>
             )}
           </div>
-        ) : mode === 'side' ? (
+        ) : sideLayout ? (
           <div className="compare-side">
             <section className="compare-pane" aria-label={t('Version {n} (A)', { n: a!.number })}>
               <span className="compare-tag tag-a pane-tag" aria-hidden="true">
@@ -526,6 +633,7 @@ export function CompareView() {
                 onView={setViewA}
               >
                 <Layer assets={pageA!} kind={kindOf(a)} vp={vpA} view={viewA} />
+                {marks('a', vpA)}
               </Surface>
             </section>
             <section className="compare-pane" aria-label={t('Version {n} (B)', { n: b!.number })}>
@@ -540,8 +648,34 @@ export function CompareView() {
                 onView={setViewB}
               >
                 <Layer assets={pageB!} kind={kindOf(b)} vp={vpB} view={viewB} />
+                {marks('b', vpB)}
               </Surface>
             </section>
+          </div>
+        ) : mode === 'difference' ? (
+          <div className="compare-pane single">
+            <Surface
+              label={t('Difference between version {a} and version {b}, page {p}', {
+                a: older!.number,
+                b: newer!.number,
+                p: pages.page + 1,
+              })}
+              page={pageA!}
+              vp={vpA}
+              onVp={setVpA}
+              onView={setViewA}
+            >
+              <DiffLayer
+                diff={diff}
+                page={newerSide === 'a' ? pageA! : pageB!}
+                vp={newerSide === 'a' ? vpA : vpB}
+                view={viewA}
+                selected={selectedRegion}
+              />
+            </Surface>
+            <span className="compare-tag pane-tag" aria-hidden="true">
+              {t('Difference · v{a} → v{b}', { a: older!.number, b: newer!.number })}
+            </span>
           </div>
         ) : (
           <div className="compare-pane single" ref={swipeHost}>
@@ -623,6 +757,30 @@ export function CompareView() {
               {t('B · v{n}', { n: b!.number })}
             </span>
           </div>
+        )}
+        {ready && mode === 'difference' && older && newer && (
+          <DifferencePanel
+            diff={diff}
+            older={older}
+            newer={newer}
+            pageOlder={(newerSide === 'a' ? pageB : pageA)!}
+            pageNewer={(newerSide === 'a' ? pageA : pageB)!}
+            sensitivity={sensitivity}
+            onSensitivity={setSensitivity}
+            selected={selectedRegion}
+            onSelect={selectRegion}
+            onRetry={() => setDiffAttempt((n) => n + 1)}
+          />
+        )}
+        {ready && mode === 'text' && older && newer && (
+          <TextPanel
+            tc={text}
+            older={older}
+            newer={newer}
+            selected={selectedChange}
+            onSelect={selectChange}
+            onRetry={() => setTextAttempt((n) => n + 1)}
+          />
         )}
       </div>
       <p id="compare-keys" className="sr-only">
