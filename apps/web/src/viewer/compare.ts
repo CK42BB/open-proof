@@ -4,11 +4,40 @@
 // onto the other by keeping the same normalized centre and the same displayed page width.
 import { screenToPage, type Size, type Viewport } from '@opensuite/proof-shared';
 
-export type CompareMode = 'side' | 'overlay' | 'swipe';
-export const COMPARE_MODES: readonly CompareMode[] = ['side', 'overlay', 'swipe'];
+export type CompareMode = 'side' | 'overlay' | 'swipe' | 'difference' | 'text';
+export const COMPARE_MODES: readonly CompareMode[] = [
+  'side',
+  'overlay',
+  'swipe',
+  'difference',
+  'text',
+];
 
 export const isMode = (v: string | null): v is CompareMode =>
-  v === 'side' || v === 'overlay' || v === 'swipe';
+  (COMPARE_MODES as readonly (string | null)[]).includes(v);
+
+/** The modes two versions can use: text changes need both to be PDFs (PRD X-4). */
+export function modesFor(viewerA: string | undefined, viewerB: string | undefined) {
+  return COMPARE_MODES.filter((m) => m !== 'text' || (viewerA === 'pdf' && viewerB === 'pdf'));
+}
+
+/**
+ * A viewport that shows `rect` (page units) centred in `view` with some room around it, never
+ * zoomed in past `maxZoom` (a one-word change shouldn't fill the screen with one letter).
+ */
+export function focusRect(
+  rect: { x: number; y: number; w: number; h: number },
+  view: Size,
+  maxZoom: number,
+  pad = 0.25,
+): Viewport {
+  const w = Math.max(rect.w, 1) * (1 + 2 * pad);
+  const h = Math.max(rect.h, 1) * (1 + 2 * pad);
+  const zoom = Math.min(view.w / w, view.h / h, maxZoom);
+  const cx = rect.x + rect.w / 2;
+  const cy = rect.y + rect.h / 2;
+  return { zoom, panX: view.w / 2 - cx * zoom, panY: view.h / 2 - cy * zoom };
+}
 
 /**
  * Map a viewport on page `from` (shown in `fromView`) to page `to` (shown in `toView`), so

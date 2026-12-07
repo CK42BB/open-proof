@@ -95,6 +95,8 @@ Every version keeps its uploader, time, note, original file and SHA-256. Uploadi
 
 Side by side (zoom and pan together), overlay with an opacity slider, or a swipe divider you can drag or move with the arrow keys.
 
+**Difference** highlights every pixel that changed between two versions of an image or PDF page, with a sensitivity control, a plain summary ("About 3% of the page changed") and a list of the changed areas that zooms to each one. **Text changes** compares the words on each page of two PDF versions: removed words struck through on the older one, added words underlined on the newer one, and a list of every change with its page. Both work in the browser on the previews and text the server already prepared, and both can be used with the keyboard and a screen reader.
+
 ## 9. Video and audio
 
 ![A rectangle on one frame and a range comment on the timeline](images/screenshots/video.png)

@@ -107,8 +107,15 @@ With two or more versions, **Compare** shows them together:
 - **Side by side:** zoom and move one, and the other follows.
 - **Overlay:** the newer version over the older one, with an opacity slider.
 - **Swipe:** drag the divider (or use the arrow keys on it) to reveal one version over the other.
+- **Difference:** the newer version in dark gray, with every pixel that changed in a bright highlight. The panel says how much changed ("About 3% of the image changed") and lists each changed area with where it is. Select an area in the list to zoom to it; numbered outlines on the image match the list. Move **Sensitivity** down to ignore faint changes, such as slight color shifts, or up to catch them. Images, PDF pages and video poster frames work.
+- **Text changes** (PDFs): compares the words on each page. Removed words are struck through on the older version, added words are underlined on the newer one, and the list names every change, for example _Page 2: "Spring" changed to "Summer"_. Select a change to go to its page and zoom to it. Pages that were added or removed are listed too.
 
 Pick the versions with the A and B menus. PDF pages turn together.
+
+Good to know:
+
+- Difference works on the previews, so it sees what you see on screen, not the full-resolution file. When the two versions are different sizes, the older one is scaled to match the newer one first, and the panel says so; expect some highlight along edges in that case.
+- Text changes compare page 1 with page 1, page 2 with page 2, and so on. If a page was inserted, the pages after it show as changed. Scanned PDFs have no text to compare; use Difference instead. Up to 100 pages and 5,000 words per page are compared, and the panel says when it stopped short.
 
 ## Notifications and My reviews
 
