@@ -238,3 +238,14 @@
   background: var(--brand);
   transition: width var(--motion-fast) linear;
 }
+
+/* Proof filters (label) above the grid. */
+.proof-filters {
+  margin-bottom: var(--space-4);
+}
+.proof-filters select {
+  max-width: 100%;
+}
+.proof-meta .label-chips {
+  margin-top: var(--space-1);
+}

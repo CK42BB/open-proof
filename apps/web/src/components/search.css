@@ -1,0 +1,169 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Quick switcher and search results. */
+
+mark {
+  color: inherit;
+  background: var(--mention-me-bg);
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+/* ----- Quick switcher ----- */
+.modal.qs {
+  width: min(640px, calc(100vw - var(--space-4)));
+  margin-top: 10vh;
+  overflow: hidden;
+}
+.qs-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  color: var(--text-soft);
+}
+.qs-field input:not([type='checkbox'], [type='radio']) {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  padding: var(--space-1) 0;
+  font-size: var(--size-h3);
+  background: transparent;
+}
+.qs-field input:focus-visible {
+  outline: none;
+}
+.qs-field:focus-within {
+  box-shadow: inset 0 -2px 0 var(--brand);
+}
+.qs-esc {
+  flex: none;
+}
+.qs-list {
+  max-height: min(60vh, 480px);
+  overflow-y: auto;
+  padding: var(--space-1) var(--space-2) var(--space-2);
+}
+.qs-group {
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  font-size: var(--size-tiny);
+  font-weight: 600;
+  color: var(--text-soft);
+}
+.qs-option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  /* The active option is marked by background and an inset bar, not color alone. */
+  border-left: 3px solid transparent;
+}
+.qs-option svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-soft);
+}
+.qs-option.active {
+  background: var(--bg-active);
+  border-left-color: var(--brand);
+}
+.qs-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.qs-title {
+  font-weight: 500;
+}
+.qs-sub {
+  font-size: var(--size-small);
+  color: var(--text-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qs-note {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  color: var(--text-soft);
+}
+.qs-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--border);
+  background: var(--bg-soft);
+}
+@media (pointer: coarse) {
+  .qs-option {
+    min-height: 44px;
+  }
+  .qs-foot {
+    display: none;
+  }
+}
+
+/* ----- Search page ----- */
+.search-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+.search-form .field {
+  margin: 0;
+}
+.search-form .search-q {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.search-form .search-q input {
+  width: 100%;
+}
+.search-form .search-project {
+  flex: 0 1 220px;
+  min-width: 0;
+}
+.search-form .search-project select {
+  width: 100%;
+}
+.search-results {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.search-result {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+.search-result > svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--text-soft);
+}
+.search-result-body {
+  min-width: 0;
+  flex: 1;
+}
+.search-result-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.search-result-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  font-size: var(--size-small);
+  color: var(--text-soft);
+}
+.search-result-snippet {
+  margin: var(--space-1) 0 0;
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,115 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Label chips (dot + name) and the color picker. Colors come from the annotation palette. */
+
+.label-dot {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  /* A ring keeps light colors (yellow) visible on light surfaces. */
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+.label-dot.c-1 {
+  background: var(--annotation-1);
+}
+.label-dot.c-2 {
+  background: var(--annotation-2);
+}
+.label-dot.c-3 {
+  background: var(--annotation-3);
+}
+.label-dot.c-4 {
+  background: var(--annotation-4);
+}
+.label-dot.c-5 {
+  background: var(--annotation-5);
+}
+.label-dot.c-6 {
+  background: var(--annotation-6);
+}
+.label-dot.c-7 {
+  background: var(--annotation-7);
+}
+
+.label-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+.label-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  padding: 0 var(--space-2);
+  font-size: var(--size-tiny);
+  color: var(--text-soft);
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+}
+
+.color-picker {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.color-picker legend {
+  padding: 0;
+  margin-bottom: var(--space-1);
+  font-weight: 600;
+}
+.swatch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+.swatch .label-dot {
+  width: 18px;
+  height: 18px;
+}
+.swatch input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.swatch:has(input:checked) {
+  border-color: var(--text);
+}
+.swatch:has(input:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .swatch {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+.label-options {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.label-options label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  cursor: pointer;
+}

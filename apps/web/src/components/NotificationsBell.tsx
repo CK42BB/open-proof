@@ -3,7 +3,7 @@
 // text, never a colored dot alone. Esc or a click outside closes the panel and returns focus.
 import { useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bell, CheckCheck } from 'lucide-react';
+import { AlarmClock, AlertTriangle, Bell, CheckCheck } from 'lucide-react';
 import type { Notification } from '@opensuite/proof-shared';
 import { fullTime, relativeTime } from '../lib/format';
 import { plural, t } from '../lib/i18n';
@@ -136,6 +136,7 @@ export function NotificationsBell() {
                   >
                     <span className="notif-title">
                       {!n.read && <span className="sr-only">{t('Unread:')} </span>}
+                      <KindMark kind={n.kind} />
                       {n.title}
                     </span>
                     {n.text && <span className="notif-text clamp-2">{n.text}</span>}
@@ -168,4 +169,26 @@ export function NotificationsBell() {
       )}
     </div>
   );
+}
+
+/**
+ * Due-date reminders carry an icon and a spoken label (never color alone): overdue is a
+ * warning, due soon is a calmer clock.
+ */
+function KindMark({ kind }: { kind: Notification['kind'] }) {
+  if (kind === 'overdue')
+    return (
+      <span className="notif-kind overdue">
+        <AlertTriangle size={14} strokeWidth={1.75} aria-hidden="true" />
+        <span className="sr-only">{t('Overdue:')} </span>
+      </span>
+    );
+  if (kind === 'due_soon')
+    return (
+      <span className="notif-kind due-soon">
+        <AlarmClock size={14} strokeWidth={1.75} aria-hidden="true" />
+        <span className="sr-only">{t('Due soon:')} </span>
+      </span>
+    );
+  return null;
 }
