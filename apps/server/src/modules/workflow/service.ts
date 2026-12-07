@@ -850,6 +850,8 @@ export async function setWorkflow(
   pa: ProofAccess,
   inviter: { id: string; name: string },
   input: { onNewVersion: OnNewVersion; stages: StageSpec[] },
+  /** The review is about to start over (send again): every stage is editable. */
+  restart = false,
 ): Promise<{ addedToActive: PrincipalRef[] }> {
   if (pa.proof.locked_at)
     throw new HttpError(423, 'locked', 'This proof is approved and locked. Unlock it first.');
@@ -859,7 +861,8 @@ export async function setWorkflow(
     .where('proof_id', '=', pa.proof.id)
     .orderBy('position')
     .execute();
-  const started = existing.filter((s) => FINISHED.has(s.status));
+  const FIXED = restart ? new Set<string>() : FINISHED;
+  const started = existing.filter((s) => FIXED.has(s.status));
   // Started stages must come first, in their order, and can't be removed.
   for (let i = 0; i < started.length; i++) {
     if (input.stages[i]?.id !== started[i]!.id)
@@ -871,7 +874,7 @@ export async function setWorkflow(
   // One stage per person.
   const seen = new Map<string, string>();
   for (const st of input.stages) {
-    if (st.id && known.get(st.id)!.status !== 'active' && FINISHED.has(known.get(st.id)!.status))
+    if (st.id && known.get(st.id)!.status !== 'active' && FIXED.has(known.get(st.id)!.status))
       continue;
     for (const r of st.reviewers.filter((x) => x.role !== 'viewer')) {
       const k = await refOfSpec(ctx, r);
@@ -887,7 +890,7 @@ export async function setWorkflow(
       throw new HttpError(400, 'bad_request', `Choose who makes the decision in “${st.name}”`);
   }
   const keep = new Set(input.stages.map((s) => s.id).filter(Boolean) as string[]);
-  const active = existing.find((s) => s.status === 'active');
+  const active = restart ? undefined : existing.find((s) => s.status === 'active');
   const activeBefore = active
     ? new Set(
         (
@@ -916,7 +919,7 @@ export async function setWorkflow(
     for (let i = 0; i < input.stages.length; i++) {
       const st = input.stages[i]!;
       const row = st.id ? known.get(st.id)! : null;
-      const finished = row && row.status !== 'active' && FINISHED.has(row.status);
+      const finished = row && row.status !== 'active' && FIXED.has(row.status);
       const quorum = st.rule === 'quorum' ? (st.quorumN ?? 1) : null;
       if (row) {
         await trx
@@ -989,7 +992,7 @@ export async function setWorkflow(
   for (let i = 0; i < input.stages.length; i++) {
     const st = input.stages[i]!;
     const row = st.id ? known.get(st.id) : null;
-    if (row && row.status !== 'active' && FINISHED.has(row.status)) {
+    if (row && row.status !== 'active' && FIXED.has(row.status)) {
       for (const p of await ctx.db
         .selectFrom('participants')
         .select(['principal_type', 'principal_id'])
@@ -1097,10 +1100,16 @@ export async function sendForReview(
   if (input.stages) {
     // Multi-stage (M4): the stages carry their reviewers.
     added = (
-      await setWorkflow(ctx, pa, inviter, {
-        onNewVersion: input.onNewVersion ?? (pa.proof.on_new_version as OnNewVersion),
-        stages: input.stages,
-      })
+      await setWorkflow(
+        ctx,
+        pa,
+        inviter,
+        {
+          onNewVersion: input.onNewVersion ?? (pa.proof.on_new_version as OnNewVersion),
+          stages: input.stages,
+        },
+        !wasActive,
+      )
     ).addedToActive;
   } else {
     // One stage (the M2 API): reviewers and rule for the first stage.

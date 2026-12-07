@@ -1,11 +1,35 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// The review panel: status, who's reviewing and where each person stands, and the decision
-// record with version hashes (PRD D-5, D-7). Managers send for review, add or remove people,
-// share, and unlock from here.
+// The review panel: status, the review's stages, who's reviewing and where each person stands,
+// and the decision record with version hashes (PRD D-3, D-5, D-7). Managers send for review,
+// change stages, start or skip a stage, add or remove people, record a decision someone gave by
+// phone or email (D-10), lock and unlock (D-12), share, and make approval certificates (D-8).
+// Internal people also see the proof's activity timeline (Q-6).
 import { useEffect, useState } from 'react';
-import { Copy, EyeOff, Hourglass, Lock, Send, Share2, UserPlus, X } from 'lucide-react';
-import { ruleLabel, type DecisionRecord, type Participant } from '@opensuite/proof-shared';
-import { api, errorMessage } from '../lib/api';
+import {
+  Copy,
+  EyeOff,
+  FileCheck2,
+  Hourglass,
+  ListOrdered,
+  Lock,
+  PhoneCall,
+  Send,
+  Share2,
+  SkipForward,
+  Unlock,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import {
+  ruleLabel,
+  type ActivityItem,
+  type CertificateRecord,
+  type Decision,
+  type DecisionRecord,
+  type Participant,
+  type ReviewStage,
+} from '@opensuite/proof-shared';
+import { api, ApiError, errorMessage } from '../lib/api';
 import { fullTime, relativeTime } from '../lib/format';
 import { plural, t } from '../lib/i18n';
 import { useReview } from '../lib/review';
@@ -27,7 +51,10 @@ export function ReviewPanel({ internal }: { internal: boolean }) {
   const review = useReview((s) => s.review);
   const proof = useReview((s) => s.proof);
   const decisions = useReview((s) => s.decisions);
-  const [sheet, setSheet] = useState<'send' | 'add' | 'share' | 'unlock' | null>(null);
+  const [sheet, setSheet] = useState<'send' | 'add' | 'edit' | 'share' | 'unlock' | 'lock' | null>(
+    null,
+  );
+  const [onBehalf, setOnBehalf] = useState<Participant | null>(null);
   const [loadingRecord, setLoadingRecord] = useState(true);
   const [confirmRemove, setConfirmRemove] = useState<Participant | null>(null);
 
@@ -42,7 +69,15 @@ export function ReviewPanel({ internal }: { internal: boolean }) {
 
   if (!review || !proof) return <Spinner label={t('Loading the review…')} />;
   const manage = review.me.canManage;
-  const started = !!review.stage && review.stage.status !== 'pending';
+  const started = review.stages.some((s) => s.status !== 'pending');
+  const running = review.stages.some((s) => s.status === 'active');
+  const multi = review.stages.length > 1;
+  const decisionCounts = (stage: ReviewStage) => {
+    const ps = review.participants.filter(
+      (p) => p.role !== 'viewer' && p.stagePosition === stage.position,
+    );
+    return { total: ps.length, decided: ps.filter((p) => p.decision).length };
+  };
 
   const remove = async (p: Participant) => {
     try {
@@ -79,7 +114,7 @@ export function ReviewPanel({ internal }: { internal: boolean }) {
             </span>
           )}
         </div>
-        {review.stage && started && (
+        {review.stage && started && !multi && (
           <p className="small muted">
             {ruleLabel(review.stage.rule, review.stage.quorumN)}
             {review.stage.dueAt &&
@@ -91,7 +126,7 @@ export function ReviewPanel({ internal }: { internal: boolean }) {
             {t('Approved and locked on {date}. New comments and versions are paused.', {
               date: new Date(review.lockedAt).toLocaleDateString(),
             })}{' '}
-            {manage && (
+            {review.me.canUnlock && (
               <button type="button" className="link-btn" onClick={() => setSheet('unlock')}>
                 {t('Unlock')}
               </button>
@@ -100,17 +135,21 @@ export function ReviewPanel({ internal }: { internal: boolean }) {
         )}
       </div>
 
-      {(manage || review.me.canShare) && (
+      {(manage || review.me.canShare || review.me.canLock) && (
         <div className="row wrap">
           {manage && !review.lockedAt && (
             <button
               type="button"
-              className={started ? 'btn btn-sm' : 'btn btn-sm btn-primary'}
-              onClick={() => setSheet(started ? 'add' : 'send')}
+              className={running ? 'btn btn-sm' : started ? 'btn btn-sm' : 'btn btn-sm btn-primary'}
+              onClick={() => setSheet(running ? 'add' : 'send')}
             >
-              {started ? (
+              {running ? (
                 <>
                   <UserPlus size={16} strokeWidth={1.75} aria-hidden="true" /> {t('Add reviewers')}
+                </>
+              ) : started ? (
+                <>
+                  <Send size={16} strokeWidth={1.75} aria-hidden="true" /> {t('Review again')}
                 </>
               ) : (
                 <>
@@ -119,9 +158,14 @@ export function ReviewPanel({ internal }: { internal: boolean }) {
               )}
             </button>
           )}
-          {manage && started && review.stage?.status === 'complete' && !review.lockedAt && (
-            <button type="button" className="btn btn-sm" onClick={() => setSheet('send')}>
-              {t('Review again')}
+          {manage && running && !review.lockedAt && (
+            <button type="button" className="btn btn-sm" onClick={() => setSheet('edit')}>
+              <ListOrdered size={16} strokeWidth={1.75} aria-hidden="true" /> {t('Change stages')}
+            </button>
+          )}
+          {review.me.canLock && !review.lockedAt && (
+            <button type="button" className="btn btn-sm" onClick={() => setSheet('lock')}>
+              <Lock size={16} strokeWidth={1.75} aria-hidden="true" /> {t('Lock')}
             </button>
           )}
           {review.me.canShare && (
@@ -130,6 +174,15 @@ export function ReviewPanel({ internal }: { internal: boolean }) {
             </button>
           )}
         </div>
+      )}
+
+      {multi && (
+        <StageTimeline
+          proofId={proof.id}
+          stages={review.stages}
+          manage={manage && !review.lockedAt}
+          counts={decisionCounts}
+        />
       )}
 
       <div className="stack-tight">
@@ -171,6 +224,9 @@ export function ReviewPanel({ internal }: { internal: boolean }) {
                     </span>
                     <span className="small muted">
                       {ROLE_LABEL[p.role]()}
+                      {multi && p.role !== 'viewer'
+                        ? ` · ${review.stages.find((s) => s.position === p.stagePosition)?.name ?? ''}`
+                        : ''}
                       {p.person.email ? ` · ${p.person.email}` : ''}
                     </span>
                   </span>
@@ -188,6 +244,21 @@ export function ReviewPanel({ internal }: { internal: boolean }) {
                   </span>
                   {manage && (
                     <span className="row participant-actions">
+                      {review.me.canDecideOnBehalf &&
+                        !p.decision &&
+                        p.role !== 'viewer' &&
+                        review.stage?.status === 'active' &&
+                        p.stagePosition === review.stage.position && (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            aria-label={t('Record a decision for {name}', { name: p.person.name })}
+                            title={t('Record a decision they gave you by phone or email')}
+                            onClick={() => setOnBehalf(p)}
+                          >
+                            <PhoneCall size={16} strokeWidth={1.75} />
+                          </button>
+                        )}
                       {p.person.type === 'user' && (
                         <button
                           type="button"
@@ -222,12 +293,20 @@ export function ReviewPanel({ internal }: { internal: boolean }) {
 
       <DecisionRecordList decisions={decisions} loading={loadingRecord} internal={internal} />
 
-      {(sheet === 'send' || sheet === 'add') && (
-        <SendForReview
+      {internal && <Certificates proofId={proof.id} />}
+      {internal && <Activity proofId={proof.id} />}
+
+      {(sheet === 'send' || sheet === 'add' || sheet === 'edit') && (
+        <SendForReview proofId={proof.id} mode={sheet} onClose={() => setSheet(null)} />
+      )}
+      {sheet === 'lock' && <LockDialog proofId={proof.id} onClose={() => setSheet(null)} />}
+      {onBehalf && (
+        <OnBehalfDialog
           proofId={proof.id}
-          mode={sheet}
-          currentRule={review.stage?.rule}
-          onClose={() => setSheet(null)}
+          versionId={proof.currentVersion?.id ?? ''}
+          person={onBehalf}
+          openComments={review.openThreadCount}
+          onClose={() => setOnBehalf(null)}
         />
       )}
       {sheet === 'share' && <ShareDialog proofId={proof.id} onClose={() => setSheet(null)} />}
@@ -290,7 +369,17 @@ function DecisionRecordList({
                   {d.supersededBy && (
                     <span className="tag">{t('Replaced by a later decision')}</span>
                   )}
+                  {d.imported && <span className="tag">{t('Imported')}</span>}
                 </div>
+                {d.recordedBy && (
+                  <p className="small">
+                    {t('Recorded by {who} on behalf of {name}', {
+                      who: d.recordedBy.name,
+                      name: d.name,
+                    })}
+                    {d.onBehalfReason ? `: ${d.onBehalfReason}` : ''}
+                  </p>
+                )}
                 {d.note && <p className="small record-note">{d.note}</p>}
                 <dl className="record-meta small muted">
                   <dt>{t('File fingerprint (SHA-256)')}</dt>
@@ -312,6 +401,12 @@ function DecisionRecordList({
                       <Copy size={14} strokeWidth={1.75} />
                     </button>
                   </dd>
+                  {d.stageName && (
+                    <>
+                      <dt>{t('Stage')}</dt>
+                      <dd>{d.stageName}</dd>
+                    </>
+                  )}
                   <dt>{t('Open comments then')}</dt>
                   <dd>{d.openThreadsCount}</dd>
                   {internal && d.email && (
@@ -393,5 +488,516 @@ function UnlockDialog({ proofId, onClose }: { proofId: string; onClose: () => vo
         </p>
       )}
     </Modal>
+  );
+}
+
+const STAGE_STATE: Record<ReviewStage['status'], () => string> = {
+  pending: () => t('Not started'),
+  active: () => t('In progress'),
+  complete: () => t('Finished'),
+  skipped: () => t('Skipped'),
+};
+
+function StageTimeline({
+  proofId,
+  stages,
+  manage,
+  counts,
+}: {
+  proofId: string;
+  stages: ReviewStage[];
+  manage: boolean;
+  counts: (s: ReviewStage) => { total: number; decided: number };
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [skip, setSkip] = useState<ReviewStage | null>(null);
+  const say = useReview((s) => s.say);
+  const ready = (s: ReviewStage) =>
+    s.status === 'pending' &&
+    !stages.some((x) => x.status === 'active') &&
+    stages
+      .filter((x) => x.position < s.position)
+      .every(
+        (x) =>
+          x.status === 'skipped' || (x.status === 'complete' && x.outcome !== 'changes_required'),
+      );
+  const act = async (s: ReviewStage, what: 'start' | 'skip') => {
+    setBusy(s.id);
+    try {
+      const r = await api.post<{ review?: unknown } & Record<string, unknown>>(
+        `/proofs/${proofId}/stages/${s.id}/${what}`,
+        what === 'start' ? {} : undefined,
+      );
+      await useReview.getState().loadReview();
+      void r;
+      say(
+        what === 'start'
+          ? t('Started “{stage}”. Its reviewers have been asked.', { stage: s.name })
+          : t('Skipped “{stage}”', { stage: s.name }),
+      );
+    } catch (err) {
+      toastError(err);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <div className="stack-tight">
+      <h2 className="panel-heading">{t('Stages')}</h2>
+      <ol className="stage-timeline">
+        {stages.map((s) => {
+          const c = counts(s);
+          return (
+            <li
+              key={s.id}
+              className={`stage-step s-${s.status}`}
+              aria-current={s.status === 'active' ? 'step' : undefined}
+            >
+              <div className="row wrap small">
+                <strong>{s.name}</strong>
+                <span className="tag">
+                  {STAGE_STATE[s.status]()}
+                  {s.outcome ? `: ${DECISION_LABELS[s.outcome as Decision]()}` : ''}
+                </span>
+              </div>
+              <p className="small muted">
+                {ruleLabel(s.rule, s.quorumN)}
+                {c.total > 0 && ` · ${t('{decided} of {total} decided', c)}`}
+                {s.status === 'active' && s.dueAt
+                  ? ` · ${t('due {when}', { when: new Date(s.dueAt).toLocaleString() })}`
+                  : s.status === 'pending' && s.deadlineHours
+                    ? ` · ${t('{n} hours to decide once it starts', { n: s.deadlineHours })}`
+                    : ''}
+                {s.status === 'pending' && !s.autoStart && ` · ${t('starts when you say')}`}
+              </p>
+              {manage && (s.status === 'active' || s.status === 'pending') && (
+                <div className="row wrap">
+                  {ready(s) && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      disabled={busy === s.id}
+                      onClick={() => void act(s, 'start')}
+                    >
+                      <Send size={14} strokeWidth={1.75} aria-hidden="true" />{' '}
+                      {t('Start “{stage}”', { stage: s.name })}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={busy === s.id}
+                    onClick={() => setSkip(s)}
+                  >
+                    <SkipForward size={14} strokeWidth={1.75} aria-hidden="true" />{' '}
+                    {t('Skip “{stage}”', { stage: s.name })}
+                  </button>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {skip && (
+        <ConfirmDialog
+          title={t('Skip “{stage}”?', { stage: skip.name })}
+          confirmLabel={t('Skip stage')}
+          onCancel={() => setSkip(null)}
+          onConfirm={() => {
+            const s = skip;
+            setSkip(null);
+            void act(s, 'skip');
+          }}
+        >
+          {skip.status === 'active'
+            ? t(
+                'Its reviewers won’t be asked any more, and the next stage starts if it starts on its own. Decisions already made stay in the record.',
+              )
+            : t('The review will go straight past this stage.')}
+        </ConfirmDialog>
+      )}
+    </div>
+  );
+}
+
+const DECISION_CHOICES: Decision[] = [
+  'approved',
+  'approved_with_changes',
+  'changes_required',
+  'not_relevant',
+];
+
+function OnBehalfDialog({
+  proofId,
+  versionId,
+  person,
+  openComments,
+  onClose,
+}: {
+  proofId: string;
+  versionId: string;
+  person: Participant;
+  openComments: number;
+  onClose: () => void;
+}) {
+  const [decision, setDecision] = useState<Decision>('approved');
+  const [note, setNote] = useState('');
+  const [reason, setReason] = useState('');
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const needsConfirm =
+    openComments > 0 && (decision === 'approved' || decision === 'approved_with_changes');
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post(`/proofs/${proofId}/decisions/on-behalf`, {
+        principalType: person.person.type,
+        principalId: person.person.id,
+        versionId,
+        decision,
+        note,
+        reason,
+        ...(needsConfirm && confirm ? { confirmOpenComments: openComments } : {}),
+      });
+      await Promise.all([useReview.getState().loadReview(), useReview.getState().loadDecisions()]);
+      toast(
+        t('Recorded {decision} for {name}', {
+          decision: DECISION_LABELS[decision](),
+          name: person.person.name,
+        }),
+      );
+      onClose();
+    } catch (err) {
+      setError(
+        err instanceof ApiError && err.code === 'open_comments'
+          ? t('Confirm the open comments first.')
+          : errorMessage(err),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title={t('Record a decision for {name}', { name: person.person.name })}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose}>
+            {t('Cancel')}
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy || !reason.trim() || (needsConfirm && !confirm)}
+            onClick={() => void submit()}
+          >
+            {t('Record decision')}
+          </button>
+        </>
+      }
+    >
+      <div className="stack">
+        <p className="small">
+          {t(
+            'Use this when they told you their decision by phone or email. The record shows that you recorded it, and why.',
+          )}
+        </p>
+        <fieldset className="stack-tight">
+          <legend>{t('Their decision')}</legend>
+          {DECISION_CHOICES.map((d) => (
+            <label key={d} className="row small">
+              <input
+                type="radio"
+                name="on-behalf-decision"
+                checked={decision === d}
+                onChange={() => setDecision(d)}
+              />
+              {DECISION_LABELS[d]()}
+            </label>
+          ))}
+        </fieldset>
+        <label className="stack-tight">
+          {t('How did they tell you?')}
+          <input
+            value={reason}
+            maxLength={500}
+            placeholder={t('For example: phone call on Tuesday at 10:15')}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </label>
+        <label className="stack-tight">
+          {t('Their note (optional)')}
+          <textarea
+            value={note}
+            rows={2}
+            maxLength={4000}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </label>
+        {needsConfirm && (
+          <label className="row small">
+            <input
+              type="checkbox"
+              checked={confirm}
+              onChange={(e) => setConfirm(e.target.checked)}
+            />
+            {plural(
+              openComments,
+              'There is {n} open comment. They approve anyway.',
+              'There are {n} open comments. They approve anyway.',
+            )}
+          </label>
+        )}
+        {error && (
+          <p className="field-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+function LockDialog({ proofId, onClose }: { proofId: string; onClose: () => void }) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Modal
+      title={t('Lock this proof?')}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose}>
+            {t('Cancel')}
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              api
+                .post(`/proofs/${proofId}/lock`, { reason })
+                .then(() => useReview.getState().loadReview())
+                .then(() => {
+                  toast(t('Locked'));
+                  onClose();
+                })
+                .catch((err) => setError(errorMessage(err)))
+                .finally(() => setBusy(false));
+            }}
+          >
+            <Lock size={16} strokeWidth={1.75} aria-hidden="true" /> {t('Lock')}
+          </button>
+        </>
+      }
+    >
+      <p>
+        {t(
+          'Nobody can comment, upload a version or decide until a project manager unlocks it. The lock is kept in the audit log.',
+        )}
+      </p>
+      <label className="stack-tight">
+        {t('Reason (optional)')}
+        <input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
+      </label>
+      {error && (
+        <p className="field-error" role="alert">
+          {error}
+        </p>
+      )}
+    </Modal>
+  );
+}
+
+interface CertificateSummary {
+  id: string;
+  versionId: string | null;
+  versionNumber: number | null;
+  createdAt: string;
+  createdBy: { name: string };
+}
+
+function Certificates({ proofId }: { proofId: string }) {
+  const proof = useReview((s) => s.proof);
+  const [items, setItems] = useState<CertificateSummary[] | null>(null);
+  const [scope, setScope] = useState<'proof' | 'version'>('proof');
+  const [busy, setBusy] = useState(false);
+  const load = () =>
+    api
+      .get<{ items: CertificateSummary[] }>(`/proofs/${proofId}/certificates`)
+      .then((r) => setItems(r.items))
+      .catch(() => setItems([]));
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [proofId]);
+  const make = async () => {
+    setBusy(true);
+    try {
+      const c = await api.post<CertificateRecord>(`/proofs/${proofId}/certificates`, {
+        ...(scope === 'version' && proof?.currentVersion
+          ? { versionId: proof.currentVersion.id }
+          : {}),
+      });
+      await load();
+      toast(t('Certificate ready'));
+      window.location.assign(`/api/v1/certificates/${c.id}/pdf`);
+    } catch (err) {
+      toastError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="stack-tight">
+      <h2 className="panel-heading">{t('Approval certificate')}</h2>
+      <p className="small muted">
+        {t(
+          'A PDF of the decisions, stages and file fingerprints, with a link anyone on the team can use to check it against the live record.',
+        )}
+      </p>
+      <div className="row wrap">
+        <label className="sr-only" htmlFor="cert-scope">
+          {t('What the certificate covers')}
+        </label>
+        <select
+          id="cert-scope"
+          value={scope}
+          onChange={(e) => setScope(e.target.value as 'proof' | 'version')}
+        >
+          <option value="proof">{t('All versions')}</option>
+          <option value="version">
+            {t('Version {n} only', { n: proof?.currentVersion?.number ?? '' })}
+          </option>
+        </select>
+        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void make()}>
+          <FileCheck2 size={16} strokeWidth={1.75} aria-hidden="true" /> {t('Make certificate')}
+        </button>
+      </div>
+      {items && items.length > 0 && (
+        <ul className="cert-list small">
+          {items.slice(0, 5).map((c) => (
+            <li key={c.id} className="row wrap">
+              <a href={`/api/v1/certificates/${c.id}/pdf`} download>
+                {c.versionNumber ? t('Version {n}', { n: c.versionNumber }) : t('All versions')}
+              </a>
+              <span className="muted" title={fullTime(c.createdAt)}>
+                {relativeTime(c.createdAt)} · {c.createdBy.name}
+              </span>
+              <a href={`/verify/${c.id}`}>{t('Check')}</a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+const ACTIVITY_TEXT: Record<ActivityItem['type'], (a: ActivityItem) => string> = {
+  'proof.created': (a) => t('uploaded {file}', { file: String(a.data.file ?? '') }),
+  'version.uploaded': (a) => t('uploaded version {n}', { n: String(a.data.version ?? '') }),
+  'thread.created': (a) => t('started comment {n}', { n: String(a.data.number ?? '') }),
+  'thread.resolved': (a) => t('resolved comment {n}', { n: String(a.data.number ?? '') }),
+  'thread.reopened': (a) => t('reopened comment {n}', { n: String(a.data.number ?? '') }),
+  'review.started': () => t('sent it for review'),
+  'stage.started': (a) => t('“{stage}” started', { stage: String(a.data.stage ?? '') }),
+  'stage.completed': (a) =>
+    t('“{stage}” finished: {outcome}', {
+      stage: String(a.data.stage ?? ''),
+      outcome: a.data.outcome ? DECISION_LABELS[a.data.outcome as Decision]() : '',
+    }),
+  'stage.skipped': (a) => t('skipped “{stage}”', { stage: String(a.data.stage ?? '') }),
+  'decision.recorded': (a) =>
+    a.data.onBehalf
+      ? t('recorded {decision} for {name} on version {n}', {
+          decision: DECISION_LABELS[a.data.decision as Decision](),
+          name: String(a.data.reviewer ?? ''),
+          n: String(a.data.version ?? ''),
+        })
+      : t('decided {decision} on version {n}', {
+          decision: DECISION_LABELS[a.data.decision as Decision](),
+          n: String(a.data.version ?? ''),
+        }),
+  'proof.locked': (a) =>
+    a.data.reason === 'approved' ? t('locked it on approval') : t('locked it'),
+  'proof.unlocked': () => t('unlocked it'),
+  'participant.added': () => t('added a reviewer'),
+  'participant.removed': () => t('removed a reviewer'),
+  'share.created': () => t('made a share link'),
+  'share.revoked': () => t('turned off a share link'),
+  'labels.changed': (a) =>
+    a.data.labels
+      ? t('set labels: {labels}', { labels: String(a.data.labels) })
+      : t('removed the labels'),
+  'certificate.created': () => t('made an approval certificate'),
+  'reminder.sent': (a) => t('Reminders sent for “{stage}”', { stage: String(a.data.stage ?? '') }),
+};
+
+function Activity({ proofId }: { proofId: string }) {
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState<ActivityItem[]>([]);
+  const [more, setMore] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const load = async (before?: string) => {
+    setBusy(true);
+    try {
+      const r = await api.get<{ items: ActivityItem[] }>(
+        `/proofs/${proofId}/activity?limit=30${before ? `&before=${before}` : ''}`,
+      );
+      setItems((prev) => (before ? [...prev, ...r.items] : r.items));
+      setMore(r.items.length === 30);
+    } catch (err) {
+      toastError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <details
+      className="activity"
+      onToggle={(e) => {
+        const o = (e.currentTarget as HTMLDetailsElement).open;
+        setOpen(o);
+        if (o) void load();
+      }}
+    >
+      <summary className="panel-heading">{t('Activity')}</summary>
+      {open && (
+        <div className="stack-tight">
+          {busy && !items.length ? (
+            <Spinner label={t('Loading activity…')} />
+          ) : items.length === 0 ? (
+            <p className="small muted">{t('Nothing yet.')}</p>
+          ) : (
+            <ol className="activity-list">
+              {items.map((a) => (
+                <li key={a.id} className="small">
+                  {a.type === 'reminder.sent' || !a.actor ? null : <strong>{a.actor.name} </strong>}
+                  {ACTIVITY_TEXT[a.type]?.(a) ?? a.type}{' '}
+                  <span className="muted" title={fullTime(a.createdAt)}>
+                    {relativeTime(a.createdAt)}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+          {more && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={busy}
+              onClick={() => void load(items.at(-1)?.id)}
+            >
+              {t('Show older')}
+            </button>
+          )}
+        </div>
+      )}
+    </details>
   );
 }
