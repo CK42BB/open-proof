@@ -232,6 +232,14 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
         throw badRequest(
           `The server allows at most ${ctx.config.maxUploadMb} MB. Raise the server limit first.`,
         );
+      if (body.defaultTemplateId) {
+        const t = await ctx.db
+          .selectFrom('workflow_templates')
+          .select('project_id')
+          .where('id', '=', body.defaultTemplateId)
+          .executeTakeFirst();
+        if (!t || t.project_id) throw badRequest('Choose a template saved for everyone');
+      }
       await ctx.settings.update(body);
       await audit(ctx, {
         actorId: user.id,

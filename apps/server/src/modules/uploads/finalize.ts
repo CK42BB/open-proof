@@ -4,6 +4,9 @@
 // storage and queue the render. The main process reads only the first 4 KB of the file.
 import { open, rm } from 'node:fs/promises';
 import { canEditProjectContent } from '@opensuite/proof-shared';
+import { noteActivity } from '../activity/service.js';
+import { indexProof } from '../search/service.js';
+import { applyDefaultTemplate } from '../templates/service.js';
 import type { Ctx } from '../../context.js';
 import type { UploadsTable, UsersTable } from '../../db/schema.js';
 import { ulid } from '../../lib/ids.js';
@@ -167,6 +170,7 @@ export async function finalizeUpload(
             bit_depth: null,
             page_sizes_json: '[]',
             media_json: null,
+            text_indexed: 0,
             created_at: now,
           })
           .execute();
@@ -198,10 +202,22 @@ export async function finalizeUpload(
     .where('id', '=', row.id)
     .execute();
 
+  await noteActivity(ctx, {
+    projectId: row.project_id,
+    proofId,
+    actor: { type: 'user', id: user.id },
+    type: isNewProof ? 'proof.created' : 'version.uploaded',
+    data: { version: number, file: row.filename },
+  });
   if (isNewProof) {
+    await indexProof(ctx.db, proofId);
     await publishToProject(ctx, row.project_id, 'proof.created', {
       proof: await proofDto(ctx, proofId),
     });
+    // The project's (or org's) default workflow template, applied as the uploader.
+    await applyDefaultTemplate(ctx, proofId, user.id).catch((err) =>
+      ctx.log.warn({ err, proofId }, 'default workflow template not applied'),
+    );
   } else {
     await publishToProof(ctx, { id: proofId, project_id: row.project_id }, 'version.created', {
       version: await versionDto(ctx, versionId),

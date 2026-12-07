@@ -5,6 +5,9 @@ import type { Ctx } from '../context.js';
 import { cleanupUploads } from '../modules/uploads/routes.js';
 import { sendDigests } from '../modules/notifications/service.js';
 import { nowIso } from '../lib/time.js';
+import { indexPdfText } from '../modules/search/service.js';
+import { runRetention } from './retention.js';
+import { sendReminders } from './workflow.js';
 
 export async function cleanupExpired(ctx: Ctx) {
   const now = nowIso();
@@ -32,6 +35,13 @@ const JOBS: Job[] = [
     everyMs: 60 * 60_000,
     run: async (ctx) => void (await cleanupUploads(ctx)),
   },
+  {
+    name: 'review-reminders',
+    everyMs: 5 * 60_000,
+    run: async (ctx) => void (await sendReminders(ctx)),
+  },
+  { name: 'retention', everyMs: 60 * 60_000, run: async (ctx) => void (await runRetention(ctx)) },
+  { name: 'search-pdf-text', everyMs: 60_000, run: async (ctx) => void (await indexPdfText(ctx)) },
 ];
 
 export function startScheduler(ctx: Ctx): () => void {

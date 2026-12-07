@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Org-level settings stored in the database, cached in memory.
 // Adapted from Chat apps/server/src/modules/admin/settings.ts @ 6faa2f5.
-import type { OrgSettings } from '@opensuite/proof-shared';
+import { DEFAULT_REMINDERS, type OrgSettings } from '@opensuite/proof-shared';
 import type { DB } from '../../db/index.js';
 
 export const DEFAULT_SETTINGS: OrgSettings = {
@@ -15,6 +15,12 @@ export const DEFAULT_SETTINGS: OrgSettings = {
   maxUploadMb: 5120,
   confirmOpenComments: true,
   privacyNoticeUrl: '',
+  defaultTemplateId: null,
+  reminders: DEFAULT_REMINDERS,
+  archiveAfterDays: 0,
+  purgeRenditionsAfterDays: 0,
+  deleteArchivedAfterDays: 0,
+  ipRetentionDays: 365,
 };
 
 /** Settings never sent to clients. */

@@ -186,3 +186,39 @@ export async function renderImage(
     files,
   };
 }
+
+/**
+ * A small JPEG of one of our own previews (approval certificates embed JPEG; previews are WebP).
+ * Runs in the worker like every decode (ADR 0007).
+ */
+export async function renderJpegThumb(src: string, outDir: string): Promise<RenderOutput> {
+  const out = path.join(outDir, 'thumb.jpg');
+  const info = await sharp(src, { limitInputPixels: 64_000_000 })
+    .resize(480, 480, { fit: 'inside', withoutEnlargement: true })
+    .flatten({ background: { r: 255, g: 255, b: 255 } })
+    .jpeg({ quality: 82 })
+    .toFile(out);
+  return {
+    meta: {
+      pageCount: 1,
+      width: info.width,
+      height: info.height,
+      colorMode: null,
+      iccProfileName: null,
+      dpi: null,
+      bitDepth: null,
+      pageSizes: [],
+      warnings: [],
+    },
+    files: [
+      {
+        kind: 'thumb',
+        page: 1,
+        path: 'thumb.jpg',
+        mime: 'image/jpeg',
+        width: info.width,
+        height: info.height,
+      },
+    ],
+  };
+}

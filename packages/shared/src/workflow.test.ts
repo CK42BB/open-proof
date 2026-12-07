@@ -5,7 +5,9 @@ import {
   deriveStatus,
   evaluateStage,
   isApproval,
+  DEFAULT_REMINDERS,
   next,
+  remindersDue,
   ruleLabel,
   WorkflowError,
   type Decision,
@@ -356,6 +358,10 @@ describe('next()', () => {
         key: fc.constantFrom(...keys),
       }),
       fc.record({ type: fc.constant('skip_stage' as const), stageId: fc.constantFrom('s1', 's2') }),
+      fc.record({
+        type: fc.constant('start_stage' as const),
+        stageId: fc.constantFrom('s1', 's2'),
+      }),
       fc.constant<WfEvent>({ type: 'unlock' }),
     );
     fc.assert(
@@ -400,5 +406,120 @@ describe('next()', () => {
     expect(ruleLabel('decision_maker')).toBe('Only the decision maker decides');
     expect(ruleLabel('quorum', 2)).toBe('2 approvals needed');
     expect(ruleLabel('quorum')).toBe('1 approval needed');
+  });
+});
+
+describe('start_stage', () => {
+  const two = () =>
+    base({
+      stages: [stage('s1', 0, { rule: 'any' }), stage('s2', 1, { autoStart: false })],
+      reviewers: [
+        { key: 'user:a', stagePosition: 0 },
+        { key: 'user:c', stagePosition: 1 },
+      ],
+    });
+  const approveFirst = () =>
+    next(
+      next(two(), { type: 'start' }, NOW).state,
+      { type: 'decision', key: 'user:a', decision: 'approved', versionId: 'v1', stageId: 's1' },
+      NOW,
+    ).state;
+
+  it('starts a waiting stage once the earlier ones are approved', () => {
+    const s = approveFirst();
+    expect(deriveStatus(s.stages)).toBe('in_review');
+    const r = next(s, { type: 'start_stage', stageId: 's2', dueAt: '2026-12-09T12:00:00Z' }, NOW);
+    expect(r.state.stages[1]).toMatchObject({ status: 'active', dueAt: '2026-12-09T12:00:00Z' });
+    expect(r.effects.map((e) => e.type)).toEqual(['stage_started', 'notify']);
+  });
+
+  it('refuses unknown, started, blocked and locked stages', () => {
+    expect(() => next(two(), { type: 'start_stage', stageId: 'x' }, NOW)).toThrow(/No such/);
+    expect(() => next(two(), { type: 'start_stage', stageId: 's2' }, NOW)).toThrow(/earlier/);
+    const running = next(two(), { type: 'start' }, NOW).state;
+    expect(() => next(running, { type: 'start_stage', stageId: 's1' }, NOW)).toThrow(/already/);
+    const changes = next(
+      running,
+      {
+        type: 'decision',
+        key: 'user:a',
+        decision: 'changes_required',
+        versionId: 'v1',
+        stageId: 's1',
+      },
+      NOW,
+    ).state;
+    expect(() => next(changes, { type: 'start_stage', stageId: 's2' }, NOW)).toThrow(/earlier/);
+    expect(() =>
+      next({ ...approveFirst(), locked: true }, { type: 'start_stage', stageId: 's2' }, NOW),
+    ).toThrow(/locked/);
+  });
+
+  it('a stage after a skipped one can start, and one with nobody undecided settles at once', () => {
+    let s = next(two(), { type: 'skip_stage', stageId: 's1' }, NOW).state;
+    s = next(s, { type: 'start_stage', stageId: 's2' }, NOW).state;
+    expect(s.stages[1]!.status).toBe('active');
+    const empty = base({
+      stages: [
+        stage('s1', 0, { rule: 'any' }),
+        stage('s2', 1, { autoStart: false, rule: 'quorum' }),
+      ],
+      reviewers: [{ key: 'user:a', stagePosition: 0 }],
+    });
+    let e = next(empty, { type: 'start' }, NOW).state;
+    e = next(
+      e,
+      { type: 'decision', key: 'user:a', decision: 'approved', versionId: 'v1', stageId: 's1' },
+      NOW,
+    ).state;
+    // A quorum stage with no reviewers can't complete: it stays active for someone to be added.
+    expect(next(e, { type: 'start_stage', stageId: 's2' }, NOW).state.stages[1]!.status).toBe(
+      'active',
+    );
+  });
+});
+
+describe('remindersDue', () => {
+  const H = 3_600_000;
+  const DUE = '2026-12-10T12:00:00.000Z';
+  const at = (hours: number) => new Date(Date.parse(DUE) + hours * H).toISOString();
+  const active = { status: 'active' as const, startedAt: '2026-12-01T12:00:00.000Z', dueAt: DUE };
+  const due = (now: string, sent: string[] = [], plan = DEFAULT_REMINDERS, st = active) =>
+    remindersDue(st, plan, new Set(sent), now).map((r) => r.key);
+
+  it('nothing for stages that are not active or have no due date', () => {
+    expect(due(at(1), [], DEFAULT_REMINDERS, { ...active, status: 'pending' as never })).toEqual(
+      [],
+    );
+    expect(due(at(1), [], DEFAULT_REMINDERS, { ...active, dueAt: null as never })).toEqual([]);
+  });
+
+  it('a day ahead, then on the day, then every 48 hours, escalating after 72', () => {
+    expect(due(at(-30))).toEqual([]);
+    expect(due(at(-24))).toEqual(['before:24']);
+    expect(due(at(-2), ['before:24'])).toEqual([]);
+    expect(due(at(0))).toEqual(['due']);
+    expect(due(at(5), ['due'])).toEqual([]);
+    expect(due(at(48), ['due'])).toEqual(['after:1']);
+    expect(due(at(72), ['due', 'after:1'])).toEqual(['escalate']);
+    expect(due(at(96), ['due', 'after:1', 'escalate'])).toEqual(['after:2']);
+    // Never more than the cap.
+    expect(due(at(48 * 40), ['after:5', 'escalate'])).toEqual([]);
+  });
+
+  it('sends only the latest pre-due reminder, and none from before the stage began', () => {
+    const plan = { ...DEFAULT_REMINDERS, beforeHours: [72, 24, 0] };
+    expect(due(at(-10), [], plan)).toEqual(['before:24']);
+    expect(due(at(-10), ['before:24'], plan)).toEqual([]);
+    // Started 12 hours before the due date: the 24-hour reminder would predate the start.
+    expect(due(at(-10), [], plan, { ...active, startedAt: at(-12) })).toEqual([]);
+    expect(due(at(-10), [], plan, { ...active, startedAt: null })).toEqual(['before:24']);
+  });
+
+  it('a server that was down catches up with one reminder, and plans can turn things off', () => {
+    expect(due(at(200))).toEqual(['after:4', 'escalate']);
+    const off = { beforeHours: [], atDue: false, everyHoursAfter: 0, escalateAfterHours: 0 };
+    expect(due(at(-1), [], off)).toEqual([]);
+    expect(due(at(500), [], off)).toEqual([]);
   });
 });

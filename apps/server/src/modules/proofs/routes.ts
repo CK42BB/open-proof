@@ -12,6 +12,7 @@ import {
   type Version,
 } from '@opensuite/proof-shared';
 import { z } from 'zod';
+import { indexProof } from '../search/service.js';
 import type { Ctx } from '../../context.js';
 import { conflict, forbidden, HttpError, notFound } from '../../lib/errors.js';
 import { route } from '../../lib/route.js';
@@ -110,6 +111,8 @@ export function proofRoutes(app: FastifyInstance, ctx: Ctx) {
       if (Object.keys(patch).length) {
         patch.updated_at = nowIso();
         await ctx.db.updateTable('proofs').set(patch).where('id', '=', pc.proof.id).execute();
+        if (body.name !== undefined || body.description !== undefined)
+          await indexProof(ctx.db, pc.proof.id);
         await publishProof(ctx, pc.proof.id, 'proof.updated');
       }
       return proofDto(ctx, pc.proof.id);

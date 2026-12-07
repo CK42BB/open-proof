@@ -2,6 +2,7 @@
 // Proofs and their immutable version stacks (PRD O-3, U-3, U-5). Versions are created only from
 // finished uploads (modules/uploads); rendering happens in the queue (modules/render).
 import type {
+  Label,
   MediaAssets,
   MediaInfo,
   PageAssets,
@@ -192,6 +193,19 @@ export async function toProofs(
     .where('status', '=', 'open');
   if (!internal) openQ = openQ.where('visibility', '=', 'everyone');
   const open = currentIds.length ? await openQ.groupBy('version_id').execute() : [];
+  const labelRows = await ctx.db
+    .selectFrom('proof_labels')
+    .innerJoin('labels', 'labels.id', 'proof_labels.label_id')
+    .select(['proof_labels.proof_id', 'labels.id', 'labels.name', 'labels.color'])
+    .where('proof_labels.proof_id', 'in', ids)
+    .orderBy('labels.name')
+    .execute();
+  const labels = new Map<string, Label[]>();
+  for (const l of labelRows)
+    labels.set(l.proof_id, [
+      ...(labels.get(l.proof_id) ?? []),
+      { id: l.id, name: l.name, color: l.color },
+    ]);
   const vcount = new Map(vc.map((r) => [r.proof_id, Number(r.n)]));
   const ocount = new Map(open.map((r) => [r.version_id, Number(r.n)]));
   return rows.map((r) => ({
@@ -208,6 +222,7 @@ export async function toProofs(
     currentVersion: r.current_version_id ? (versions.get(r.current_version_id) ?? null) : null,
     versionCount: vcount.get(r.id) ?? 0,
     openThreadCount: r.current_version_id ? (ocount.get(r.current_version_id) ?? 0) : 0,
+    labels: labels.get(r.id) ?? [],
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   }));

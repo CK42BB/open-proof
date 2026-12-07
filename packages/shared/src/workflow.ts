@@ -3,8 +3,8 @@
 // an event with `next()`, persists the new state and carries out the effects. Status is always
 // derived from stage outcomes, so a list and the proof view can never disagree.
 //
-// M2 runs single-stage reviews (one stage per proof); the machine already handles ordered
-// stages so multi-stage workflows (M4) only add an editor and templates.
+// Reviews run ordered stages (PRD D-3): each with its reviewers, rule, deadline, auto-start and
+// lock-on-approve. A single-stage review is the one-stage case.
 
 export type Decision = 'approved' | 'approved_with_changes' | 'changes_required' | 'not_relevant';
 export const DECISIONS: readonly Decision[] = [
@@ -125,6 +125,8 @@ export type WfEvent =
   | { type: 'version_uploaded'; versionId: string }
   | { type: 'participant_removed'; key: string }
   | { type: 'skip_stage'; stageId: string }
+  /** Start the next stage by hand (stages that don't start automatically). */
+  | { type: 'start_stage'; stageId: string; dueAt?: string | null }
   | { type: 'deadline_passed'; stageId: string }
   | { type: 'unlock' };
 
@@ -147,7 +149,8 @@ export type Effect =
 
 export class WorkflowError extends Error {
   constructor(
-    public code: 'no_stages' | 'not_active' | 'locked' | 'stale_version' | 'unknown_stage',
+    public code:
+      'no_stages' | 'not_active' | 'locked' | 'stale_version' | 'unknown_stage' | 'not_ready',
     message: string,
   ) {
     super(message);
@@ -319,6 +322,27 @@ export function next(
       settle(state, now, fx);
       break;
     }
+    case 'start_stage': {
+      if (state.locked) throw new WorkflowError('locked', 'This proof is locked');
+      const stage = stages.find((s) => s.id === event.stageId);
+      if (!stage) throw new WorkflowError('unknown_stage', 'No such stage');
+      if (stage.status !== 'pending')
+        throw new WorkflowError('not_active', 'This stage has already started');
+      // Every earlier stage must have finished with an approval (or been skipped).
+      const blocked = stages.some(
+        (s) =>
+          s.position < stage.position &&
+          !(
+            s.status === 'skipped' ||
+            (s.status === 'complete' && s.outcome !== 'changes_required')
+          ),
+      );
+      if (blocked || stages.some((s) => s.status === 'active'))
+        throw new WorkflowError('not_ready', 'Finish the earlier stages first');
+      activate(stage, now, event.dueAt, fx);
+      settle(state, now, fx);
+      break;
+    }
     case 'deadline_passed': {
       const stage = stages.find((s) => s.id === event.stageId);
       if (stage?.status === 'active')
@@ -351,4 +375,72 @@ export function ruleLabel(rule: Rule, quorumN?: number | null) {
     case 'quorum':
       return (quorumN ?? 1) === 1 ? '1 approval needed' : `${quorumN} approvals needed`;
   }
+}
+
+// ----- Reminders (PRD D-9) -----
+
+/** When to remind a stage's undecided reviewers, relative to the stage's due date. */
+export interface ReminderPlan {
+  /** Hours before the due date (e.g. [24]: a day ahead). */
+  beforeHours: number[];
+  /** On the due date itself. */
+  atDue: boolean;
+  /** Then every N hours while overdue (0: never). */
+  everyHoursAfter: number;
+  /** Tell the proof owner and project managers once a stage is this many hours late (0: never). */
+  escalateAfterHours: number;
+}
+
+export const DEFAULT_REMINDERS: ReminderPlan = {
+  beforeHours: [24],
+  atDue: true,
+  everyHoursAfter: 48,
+  escalateAfterHours: 72,
+};
+
+/** At most this many overdue repeats, so a forgotten review doesn't email forever. */
+export const MAX_OVERDUE_REMINDERS = 5;
+
+export type ReminderKey = `before:${number}` | 'due' | `after:${number}` | 'escalate';
+
+export interface DueReminder {
+  key: ReminderKey;
+  kind: 'due_soon' | 'due' | 'overdue' | 'escalate';
+}
+
+/**
+ * Which reminders are due now and haven't been sent. Only the most recent reminder of each kind
+ * goes out (a server that was down for a week sends one "overdue", not three). Pure: the
+ * scheduler stores the returned keys as sent.
+ */
+export function remindersDue(
+  stage: { status: StageStatus; startedAt: string | null; dueAt: string | null },
+  plan: ReminderPlan,
+  sent: ReadonlySet<string>,
+  now: string,
+): DueReminder[] {
+  if (stage.status !== 'active' || !stage.dueAt) return [];
+  const due = Date.parse(stage.dueAt);
+  const started = stage.startedAt ? Date.parse(stage.startedAt) : -Infinity;
+  const t = Date.parse(now);
+  const H = 3_600_000;
+  const out: DueReminder[] = [];
+  if (t < due) {
+    // Pre-due reminders: the closest one whose time has come, if it came after the stage began.
+    const ready = plan.beforeHours
+      .filter((h) => h > 0 && t >= due - h * H && due - h * H >= started)
+      .sort((a, b) => a - b);
+    const h = ready[0];
+    if (h !== undefined && !plan.beforeHours.some((x) => x <= h && sent.has(`before:${x}`)))
+      out.push({ key: `before:${h}`, kind: 'due_soon' });
+    return out;
+  }
+  const late = t - due;
+  if (plan.everyHoursAfter > 0 && late >= plan.everyHoursAfter * H) {
+    const n = Math.min(MAX_OVERDUE_REMINDERS, Math.floor(late / (plan.everyHoursAfter * H)));
+    if (!sent.has(`after:${n}`)) out.push({ key: `after:${n}`, kind: 'overdue' });
+  } else if (plan.atDue && !sent.has('due')) out.push({ key: 'due', kind: 'due' });
+  if (plan.escalateAfterHours > 0 && late >= plan.escalateAfterHours * H && !sent.has('escalate'))
+    out.push({ key: 'escalate', kind: 'escalate' });
+  return out;
 }

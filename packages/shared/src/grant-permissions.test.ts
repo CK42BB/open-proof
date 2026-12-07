@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest';
 import {
+  canCertify,
   canCommentOn,
+  canDecideOnBehalf,
+  canLock,
+  canViewActivity,
   canDeleteCommentAs,
   canEditOwnComment,
   canCreateShareLink,
@@ -199,5 +203,29 @@ describe('own comments', () => {
       false,
     );
     expect(canDeleteCommentAs(user(), { mine: true, deleted: true }, 'internal', true)).toBe(false);
+  });
+});
+
+describe('workflow and compliance', () => {
+  it('on-behalf decisions follow review management, never on locked proofs', () => {
+    expect(canDecideOnBehalf(user({ projectRole: 'manager' }))).toBe(true);
+    expect(canDecideOnBehalf(user({ projectRole: 'manager', locked: true }))).toBe(false);
+    expect(canDecideOnBehalf(user())).toBe(false);
+    expect(canDecideOnBehalf(guest())).toBe(false);
+  });
+
+  it('managers lock unlocked, active proofs', () => {
+    expect(canLock(user({ projectRole: 'manager' }))).toBe(true);
+    expect(canLock(user({ projectRole: 'manager', locked: true }))).toBe(false);
+    expect(canLock(user({ projectRole: 'manager', archived: true }))).toBe(false);
+    expect(canLock(user())).toBe(false);
+    expect(canLock(guest())).toBe(false);
+  });
+
+  it('activity and certificates are internal', () => {
+    expect(canViewActivity(user({ projectRole: 'viewer' }))).toBe(true);
+    expect(canCertify(user({ projectRole: null, participantRole: 'reviewer' }))).toBe(true);
+    expect(canViewActivity(guest())).toBe(false);
+    expect(canCertify(user({ projectRole: null }))).toBe(false);
   });
 });

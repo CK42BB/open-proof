@@ -20,6 +20,7 @@ import {
   type ShareLink,
 } from '@opensuite/proof-shared';
 import { z } from 'zod';
+import { noteActivity } from '../activity/service.js';
 import type { Ctx } from '../../context.js';
 import { hashPassword, sha256, verifyPassword } from '../../lib/crypto.js';
 import { forbidden, HttpError, notFound, unauthorized } from '../../lib/errors.js';
@@ -480,6 +481,19 @@ export function sharingRoutes(app: FastifyInstance, ctx: Ctx) {
         metadata: { linkId: row.id, canDownload: body.canDownload, canDecide: body.canDecide },
         ip,
       });
+      if (body.targetType === 'proof')
+        await noteActivity(ctx, {
+          projectId,
+          proofId: body.targetId,
+          actor: { type: 'user', id: user.id },
+          type: 'share.created',
+          data: {
+            label: body.label,
+            canComment: body.canComment,
+            canDownload: body.canDownload,
+            canDecide: body.canDecide,
+          },
+        });
       return toShareLink(ctx, row, 0, true);
     },
   });
@@ -518,6 +532,14 @@ export function sharingRoutes(app: FastifyInstance, ctx: Ctx) {
           metadata: { linkId: link.id },
           ip,
         });
+        if (link.target_type === 'proof')
+          await noteActivity(ctx, {
+            projectId: link.project_id,
+            proofId: link.target_id,
+            actor: { type: 'user', id: user.id },
+            type: 'share.revoked',
+            data: { label: link.label },
+          });
         await refreshGuestScopes(ctx, { linkId: link.id });
       }
       const row = await ctx.db
