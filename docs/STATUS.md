@@ -4,13 +4,13 @@ Every Claude Code session reads this first and updates it last. Newest entries a
 
 ## Current state
 
-| Stream | Milestone | State                                |
-| ------ | --------- | ------------------------------------ |
-| Proof  | M0        | done (CI green)                      |
-| Proof  | M1        | done (CI green, merged 2026-12-03)   |
-| Proof  | M2        | done (CI green, merged 2026-12-04)   |
-| Proof  | M3        | done (CI green, merged 2026-12-07)   |
-| Proof  | M4        | done locally; PR open, CI to confirm |
+| Stream | Milestone | State                              |
+| ------ | --------- | ---------------------------------- |
+| Proof  | M0        | done (CI green)                    |
+| Proof  | M1        | done (CI green, merged 2026-12-03) |
+| Proof  | M2        | done (CI green, merged 2026-12-04) |
+| Proof  | M3        | done (CI green, merged 2026-12-07) |
+| Proof  | M4        | done (CI green, PR #7 open)        |
 
 ## Decisions needed from the owner
 
@@ -55,10 +55,11 @@ Fixes or gaps found while porting Chat code. Each is a candidate PR to `CK42BB/o
   - **`doctor`** (C-8): file storage write (local or S3), SMTP connection, ffmpeg version and licence (GPL/LGPL/non-free), content-origin isolation, clock skew against configured services. **`/metrics`** (Prometheus, opt-in, optional token). General request limit configurable (`OPROOF_RATE_LIMIT_PER_MINUTE`).
   - **Compare** (deferred from M2/M3): **Difference** (per-pixel heatmap in a worker, sensitivity, summary, list of changed areas that zooms) and **Text changes** for PDFs (word diff on the text layers, marks on both versions, a list per page).
   - Demo seed: labels, an org template and a two-stage review in progress.
-- **Verified locally:** 188 server tests on SQLite (187 + 1 Postgres-only skip) and 188 on PostgreSQL 17 (incl. 16 workflow-and-compliance tests, backup/restore/export/import round trips, a PostgreSQL → SQLite → PostgreSQL backup round trip, and the append-only check now allowing exactly the two permitted decision-row updates); shared 126 tests with 100% coverage on permissions and workflow (start-stage and the reminder schedule included); web 73 unit tests; Playwright 35 passed, 4 skipped, twice in a row (new: a two-stage review with an on-behalf decision, a waiting stage started by hand, lock on approval, a certificate download and the activity list; difference and text-change compare modes; quick switcher, search, labels and the verify page). `scripts/admin-checklist.sh --local` passes. Lint, format, typecheck, brand-check, license gate (179 deps). Screenshots regenerated with review stages, the difference view, search and the quick switcher. The **M4 exit test** is split: (1) "an export re-imports into a clean instance with identical decision records" is an integration test (`modules/ops/ops.test.ts`); (2) "the admin checklist passes on a fresh VPS" is `scripts/admin-checklist.sh`, run here with `--local` and in CI against the built Docker image (a fresh container and volumes stand in for a fresh VPS; no real VPS was used).
+- **Verified locally:** 188 server tests on SQLite (187 + 1 Postgres-only skip) and 188 on PostgreSQL 17 (incl. 16 workflow-and-compliance tests, backup/restore/export/import round trips, a PostgreSQL → SQLite → PostgreSQL backup round trip, and the append-only check now allowing exactly the two permitted decision-row updates); shared 126 tests with 100% coverage on permissions and workflow (start-stage and the reminder schedule included); web 73 unit tests; Playwright 35 passed, 4 skipped, twice in a row (new: a two-stage review with an on-behalf decision, a waiting stage started by hand, lock on approval, a certificate download and the activity list; difference and text-change compare modes; quick switcher, search, labels and the verify page). `scripts/admin-checklist.sh --local` passes. Lint, format, typecheck, brand-check, license gate (179 deps). Screenshots regenerated with review stages, the difference view, search and the quick switcher. The **M4 exit test** is split: (1) "an export re-imports into a clean instance with identical decision records" is an integration test (`modules/ops/ops.test.ts`); (2) "the admin checklist passes on a fresh VPS" is `scripts/admin-checklist.sh`, run here with `--local` and in CI against the built Docker image (a fresh container and volumes stand in for a fresh VPS; no real VPS was used). **CI on PR #7: all green, including the admin checklist against the built Docker image.**
 - **Reviews:** IP/license (PASS WITH FIXES, fixed: NOTICE entries for pdf-lib and its packages, Adobe's notice for the standard font metrics, bare-path's Apache NOTICE; `licenses:check --write` now carries packages' NOTICE files into THIRD_PARTY_LICENSES.md; the certificate disclaimer in the user guide). Accessibility (PASS WITH FIXES, fixed: announcements from inside the review sheet, focus after removing a stage / starting or skipping a stage / deleting a label or template, an explicit "Use template" button instead of a select that acts on change, unique names for "Decides" and per-template switches, the label filter count always announced, dark-mode contrast of search highlights, the on-behalf reason marked required, a close button for the quick switcher on touch, 44 px option rows). Not done: automated axe scans in Playwright (needs `@axe-core/playwright`, MPL-2.0; candidate for M6's audit).
 - **Not in M4 (deferred, with reasons):** synchronized video playback in Compare (Compare has no player yet) → M6 polish; per-stage reminder schedules in the UI (API only); O-8 project templates (folders + workflow) and O-6 bulk actions → M5/M6; S-5 (hide internal identities), S-6 watermarks, S-8/C-5 guest data export and erase → M5 (they touch the guest model; the erase path will be the third permitted decision-row change); container render mode (`OPROOF_RENDER_MODE=container`) → M6 with the production compose; certificates' PDFs aren't in exports (rows are; make a new certificate after import). C-6 storage quotas → M5.
 - **Local environment note:** this session worked from a fresh clone in Claude's scratchpad because macOS denied access to the Desktop checkout; the old scratch PostgreSQL on 55432 was damaged, tests used a new one on 55433.
+- **Open issue:** the nightly fuzz workflow on `main` has failed since 2026-12-06 (before M4); the PR's 200-file fuzz job passes. To investigate.
 - **Next:** M5 (integrations and import).
 
 ### 2026-12-04: M3 media
