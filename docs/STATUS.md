@@ -9,7 +9,8 @@ Every Claude Code session reads this first and updates it last. Newest entries a
 | Proof  | M0        | done (CI green)                      |
 | Proof  | M1        | done (CI green, merged 2026-12-03)   |
 | Proof  | M2        | done (CI green, merged 2026-12-04)   |
-| Proof  | M3        | done locally; PR open, CI to confirm |
+| Proof  | M3        | done (CI green, merged 2026-12-07)   |
+| Proof  | M4        | done locally; PR open, CI to confirm |
 
 ## Decisions needed from the owner
 
@@ -22,6 +23,7 @@ Every Claude Code session reads this first and updates it last. Newest entries a
 - [ ] **Sample project** (setup wizard opt-in, stored since M0): seeding it is scheduled with onboarding polish in M6. Say if you want it sooner.
 - [ ] **ADR 0012 (review-loop policies), proposed in M2.** Nine choices the PRD doesn't settle, all implemented and easy to change. The two with most effect: a new version reopens an approved review, and guests whose links were copied by staff (no email configured) must confirm their email by code before deciding. Also: Web Push is off until the operator sets `OPROOF_WEB_PUSH=true`, and the OpenChat webhook refuses private addresses unless the operator lists the host.
 - [ ] **ADR 0013 (media review policies), proposed in M3.** Twelve choices the PRD and the codec ADR don't settle, all implemented and easy to change. The ones with most effect: anyone who can see a video can play it (and so capture it) even with downloads off; any teammate's browser may prepare previews (session, not a separate token); J/K/L are the transport on video, so comment navigation there is `[` / `]`.
+- [ ] **ADR 0014 (workflow and compliance policies), proposed in M4.** Eighteen choices the PRD doesn't settle, all implemented. The ones with most effect: each person reviews in one stage; reminders go a day before, on the day, every two days after (five at most) and escalate after three days; on-behalf decisions need a reason and show who recorded them; certificates and the activity timeline are for internal people only; retention is off by default except IP truncation after 365 days; backups include the generated secret (with a warning); import creates unknown people as deactivated accounts.
 - [ ] **Third-party name in an error message.** The PSD fix instruction says "In Photoshop, turn on Maximize Compatibility" (the brand corpus §2 example, word for word), but `apps/web/src/lib/renderErrors.ts` isn't on the nominative allowlist (§6). It carries a `brand-check-ignore`. Proposed corpus change at the next suite sync: allow error-message fix instructions that name the authoring app, or add the path to the allowlist.
 - [ ] **"magic" is a banned word**, but the PRD calls guest sign-in links "magic links". The UI will say "sign-in link"; confirm.
 
@@ -41,6 +43,22 @@ Fixes or gaps found while porting Chat code. Each is a candidate PR to `CK42BB/o
 - Check Chat's `.dockerignore` for `local.env`: Proof's didn't exclude it, so a local `docker build` would have copied the GitHub token into the build stage (CI builds from a clean checkout and were never affected). Fixed here.
 
 ## Log
+
+### 2026-12-07: M4 workflow and compliance
+
+- **Done:**
+  - **Multi-stage reviews** (D-3): ordered stages with their own reviewers, rule, deadline, auto-start or "start when you say", and lock on final approval; start and skip stages; change a running review (started stages keep their place); "Review again" starts over. **Templates** (D-4) at org and project level, applied by hand or on upload (optionally starting the review). **Reminders** (D-9) before, at and after the due date with one escalation to the owner and managers (pure schedule in `shared/workflow.ts`, a 5-minute job). **On-behalf decisions** (D-10) with a reason. **Manual lock** of approved proofs (D-12).
+  - **Approval certificate** (D-8, Appendix A): a PDF (pdf-lib) with versions and thumbnails (converted to JPEG in the isolated worker), stages and every decision; stored with a digest; `/verify/<id>` shows the live record and whether it still matches.
+  - **Activity timeline** (Q-6), **search** (Q-3: names, descriptions, comments, PDF text; SQLite FTS5 / PostgreSQL GIN, filtered in SQL), **quick switcher** (Q-4), **labels** (O-4) with a filter.
+  - **Retention** (C-3, C-4): auto-archive, removing previews of archived projects (prepared again on unarchive), opt-in deletion, legal hold, IP truncation on decision records (the second permitted change to that table, enforced by the append-only test), cleanup of abandoned browser-made previews (deferred from M3).
+  - **Backup, restore, export, import** (C-7): logical, cross-database backups with checksums; restore into an empty instance (older backups migrate up); export/import in a documented format (`docs/export-format.md`) with decision records identical after import. **Admin checklist** in the admin guide plus `scripts/admin-checklist.sh` and a CI job that runs it against the Docker image.
+  - **`doctor`** (C-8): file storage write (local or S3), SMTP connection, ffmpeg version and licence (GPL/LGPL/non-free), content-origin isolation, clock skew against configured services. **`/metrics`** (Prometheus, opt-in, optional token). General request limit configurable (`OPROOF_RATE_LIMIT_PER_MINUTE`).
+  - **Compare** (deferred from M2/M3): **Difference** (per-pixel heatmap in a worker, sensitivity, summary, list of changed areas that zooms) and **Text changes** for PDFs (word diff on the text layers, marks on both versions, a list per page).
+  - Demo seed: labels, an org template and a two-stage review in progress.
+- **Verified locally:** see the M4 PR for counts (server on SQLite and PostgreSQL 17, shared with 100% coverage on permissions and workflow, web unit tests, Playwright). The **M4 exit test** is split: (1) "an export re-imports into a clean instance with identical decision records" is an integration test (`modules/ops/ops.test.ts`); (2) "the admin checklist passes on a fresh VPS" is `scripts/admin-checklist.sh`, run here with `--local` and in CI against the built Docker image (a fresh container and volumes stand in for a fresh VPS; no real VPS was used).
+- **Not in M4 (deferred, with reasons):** synchronized video playback in Compare (Compare has no player yet) → M6 polish; per-stage reminder schedules in the UI (API only); O-8 project templates (folders + workflow) and O-6 bulk actions → M5/M6; S-5 (hide internal identities), S-6 watermarks, S-8/C-5 guest data export and erase → M5 (they touch the guest model; the erase path will be the third permitted decision-row change); container render mode (`OPROOF_RENDER_MODE=container`) → M6 with the production compose; certificates' PDFs aren't in exports (rows are; make a new certificate after import). C-6 storage quotas → M5.
+- **Local environment note:** this session worked from a fresh clone in Claude's scratchpad because macOS denied access to the Desktop checkout; the old scratch PostgreSQL on 55432 was damaged, tests used a new one on 55433.
+- **Next:** M5 (integrations and import).
 
 ### 2026-12-04: M3 media
 
