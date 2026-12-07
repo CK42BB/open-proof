@@ -73,12 +73,15 @@ Every version keeps its uploader, time, note, original file and SHA-256. Uploadi
 
 ## 6. Review and approve
 
-![The review panel: who's deciding, and the decision record with the file's fingerprint](images/screenshots/review.png)
+![The review panel: two stages, who's deciding in each, and the decision record with the file's fingerprint](images/screenshots/review.png)
 
 - **Send for review** from the proof: pick teammates or type any email, choose who decides (everyone, any one person, a decision maker, or a number of approvals), add a due date and a message.
 - **Decisions:** Approved, Approved with changes, Changes required, or Not relevant, with an optional note. Approving while comments are open asks first.
 - **The decision record** keeps every decision with who, when, the version and its SHA-256 fingerprint, and how many comments were open. Nothing in it is ever edited.
-- **A new version reopens the review.** Approved proofs can be locked; managers unlock with a reason.
+- **Stages:** Internal → Client → Legal, each with its own reviewers, rule and deadline; later stages start on their own or when you say. Save a set of stages as a **template**, or make one the default for a project or everyone, even starting the review the moment a file is uploaded.
+- **Reminders** before, on and after the due date, and a nudge to the owner when a stage runs late. A decision someone gave you by phone or email can be **recorded on their behalf**, with the reason.
+- **Approval certificate:** a PDF of every decision, stage and file fingerprint, with a link that checks it against the live record.
+- **A new version reopens the review.** Approved proofs can be locked; managers unlock with a reason. Each proof has an **activity** timeline.
 - **Notifications** by bell, email and on your devices; **My reviews** lists what's waiting for you, overdue first. Projects can post to an OpenChat channel.
 
 ## 7. Clients review without an account
@@ -97,6 +100,8 @@ Every version keeps its uploader, time, note, original file and SHA-256. Uploadi
 
 Side by side (zoom and pan together), overlay with an opacity slider, or a swipe divider you can drag or move with the arrow keys.
 
+![The difference view: what changed between v1 and v2, with a list of the changed areas](images/screenshots/compare-difference.png)
+
 **Difference** highlights every pixel that changed between two versions of an image or PDF page, with a sensitivity control, a plain summary ("About 3% of the page changed") and a list of the changed areas that zooms to each one. **Text changes** compares the words on each page of two PDF versions: removed words struck through on the older one, added words underlined on the newer one, and a list of every change with its page. Both work in the browser on the previews and text the server already prepared, and both can be used with the keyboard and a screen reader.
 
 ## 9. Video and audio
@@ -110,6 +115,10 @@ Frame-accurate comments on video: draw on a paused frame, or comment on a range 
 Photoshop files (.psd, .psb) are reviewed from their flattened image.
 
 ## 10. Find anything, label everything
+
+| The quick switcher (Ctrl/⌘ K)                      | Search                                   |
+| -------------------------------------------------- | ---------------------------------------- |
+| ![Quick switcher](images/screenshots/switcher.png) | ![Search](images/screenshots/search.png) |
 
 Press Ctrl+K (⌘K on a Mac) anywhere to jump to a project, a proof, a comment or a line of text inside a PDF. The search page lists everything that matches, with the matching words highlighted and a filter by project. Org-defined labels sort proofs across projects, and each project's page filters by them. Anyone with access can check an approval certificate against the live record on its verification page. Admins set the default workflow and reminders for everyone, and retention rules that archive quiet projects, remove previews of archived ones, and (only if you opt in) delete them; legal hold exempts a project.
 
@@ -125,10 +134,9 @@ Press Ctrl+K (⌘K on a Mac) anywhere to jump to a project, a proof, a comment o
 
 ## Coming next
 
-| Milestone | What                                                                                |
-| --------- | ----------------------------------------------------------------------------------- |
-| M4        | Multi-stage workflows, approval certificates, search, retention, backup and restore |
-| M5        | Scoped API tokens, webhooks, a CLI uploader, importers from other proofing tools    |
+| Milestone | What                                                                             |
+| --------- | -------------------------------------------------------------------------------- |
+| M5        | Scoped API tokens, webhooks, a CLI uploader, importers from other proofing tools |
 
 The [build plan](PLAN.md) has the details.
 
