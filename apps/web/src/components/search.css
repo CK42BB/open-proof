@@ -2,7 +2,7 @@
 /* Quick switcher and search results. */
 
 mark {
-  color: inherit;
+  color: var(--text);
   background: var(--mention-me-bg);
   border-radius: 2px;
   padding: 0 1px;
@@ -36,8 +36,21 @@ mark {
 .qs-field:focus-within {
   box-shadow: inset 0 -2px 0 var(--brand);
 }
-.qs-esc {
+.qs-esc,
+.qs-close {
   flex: none;
+}
+.qs-close {
+  display: none;
+}
+/* Touch: a real close button instead of the Esc hint. */
+@media (pointer: coarse) {
+  .qs-esc {
+    display: none;
+  }
+  .qs-close {
+    display: inline-flex;
+  }
 }
 .qs-list {
   max-height: min(60vh, 480px);

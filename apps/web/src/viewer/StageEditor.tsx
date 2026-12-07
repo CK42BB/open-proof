@@ -211,6 +211,7 @@ export function ReviewerPicker({
               <label className="row small">
                 <input
                   type="checkbox"
+                  aria-label={t('{name} decides', { name: p.label })}
                   checked={p.decides}
                   onChange={(e) =>
                     onChange(
@@ -428,8 +429,15 @@ export function StagesEditor({
                       disabled={stages.length === 1}
                       aria-label={t('Remove stage “{stage}”', { stage: s.name })}
                       onClick={() => {
+                        const near = stages[i - 1] ?? stages[i + 1];
                         onChange(stages.filter((_, j) => j !== i));
                         say(t('Removed stage “{stage}”', { stage: s.name }));
+                        requestAnimationFrame(() =>
+                          document
+                            .getElementById(`stage-${near?.key}`)
+                            ?.querySelector('legend')
+                            ?.focus(),
+                        );
                       }}
                     >
                       <Trash2 size={16} strokeWidth={1.75} />

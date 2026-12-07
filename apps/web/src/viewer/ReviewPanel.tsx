@@ -529,6 +529,8 @@ function StageTimeline({
       );
       await useReview.getState().loadReview();
       void r;
+      // The button that was pressed is gone now: keep focus on the stage list.
+      document.getElementById('stages-heading')?.focus();
       say(
         what === 'start'
           ? t('Started “{stage}”. Its reviewers have been asked.', { stage: s.name })
@@ -542,7 +544,9 @@ function StageTimeline({
   };
   return (
     <div className="stack-tight">
-      <h2 className="panel-heading">{t('Stages')}</h2>
+      <h2 id="stages-heading" className="panel-heading" tabIndex={-1}>
+        {t('Stages')}
+      </h2>
       <ol className="stage-timeline">
         {stages.map((s) => {
           const c = counts(s);
@@ -719,8 +723,10 @@ function OnBehalfDialog({
           ))}
         </fieldset>
         <label className="stack-tight">
-          {t('How did they tell you?')}
+          {t('How did they tell you? (required)')}
           <input
+            required
+            aria-required="true"
             value={reason}
             maxLength={500}
             placeholder={t('For example: phone call on Tuesday at 10:15')}

@@ -113,3 +113,8 @@
   min-height: 32px;
   cursor: pointer;
 }
+@media (pointer: coarse) {
+  .label-options label {
+    min-height: 44px;
+  }
+}

@@ -49,6 +49,7 @@ export function LabelsAdmin() {
       await api.del(`/labels/${l.id}`);
       useLabels.getState().remove(l.id);
       toast(t('Deleted the label {name}', { name: l.name }));
+      document.getElementById('labels-list')?.focus();
     } catch (err) {
       toastError(err);
     }
@@ -84,7 +85,9 @@ export function LabelsAdmin() {
       </section>
 
       <section className="card" aria-labelledby="labels-list">
-        <h2 id="labels-list">{t('Labels')}</h2>
+        <h2 id="labels-list" tabIndex={-1}>
+          {t('Labels')}
+        </h2>
         {labels.length === 0 ? (
           <p className="muted">{t('No labels yet. Add the first one above.')}</p>
         ) : (

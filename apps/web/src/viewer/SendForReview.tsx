@@ -42,7 +42,10 @@ export function SendForReview({
 }) {
   const review = useReview((s) => s.review);
   const proof = useReview((s) => s.proof);
-  const say = useReview((s) => s.say);
+  // The sheet is modal: announcements must come from inside it to be heard.
+  const [spoken, setSpoken] = useState({ text: '', n: 0 });
+  const say = (text: string) => setSpoken((p) => ({ text, n: p.n + 1 }));
+  const [chosenTemplate, setChosenTemplate] = useState('');
   const users = useDirectory((s) => s.users);
   const me = useStore((s) => s.me);
   const emailOn = useStore((s) => s.info?.email ?? false);
@@ -220,6 +223,9 @@ export function SendForReview({
         </>
       }
     >
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        <span key={spoken.n}>{spoken.text}</span>
+      </div>
       <div className="stack">
         {mode === 'add' ? (
           <ReviewerPicker
@@ -231,18 +237,31 @@ export function SendForReview({
         ) : (
           <>
             {templates.length > 0 && (
-              <label className="stack-tight">
-                {t('Start from a template (optional)')}
-                <select value="" onChange={(e) => e.target.value && applyTemplate(e.target.value)}>
-                  <option value="">{t('Choose a template…')}</option>
-                  {templates.map((tpl) => (
-                    <option key={tpl.id} value={tpl.id}>
-                      {tpl.name}
-                      {tpl.scope === 'org' ? '' : ` (${t('this project')})`}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="row wrap template-pick">
+                <label className="stack-tight grow">
+                  {t('Start from a template (optional)')}
+                  <select
+                    value={chosenTemplate}
+                    onChange={(e) => setChosenTemplate(e.target.value)}
+                  >
+                    <option value="">{t('Choose a template…')}</option>
+                    {templates.map((tpl) => (
+                      <option key={tpl.id} value={tpl.id}>
+                        {tpl.name}
+                        {tpl.scope === 'org' ? '' : ` (${t('this project')})`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={!chosenTemplate}
+                  onClick={() => applyTemplate(chosenTemplate)}
+                >
+                  {t('Use template')}
+                </button>
+              </div>
             )}
             {multi || started ? (
               <StagesEditor stages={stages} onChange={setStages} say={say} />

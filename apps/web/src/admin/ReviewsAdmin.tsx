@@ -203,6 +203,7 @@ function TemplatesList({
       await api.del(`/workflow-templates/${tp.id}`);
       setData((d) => (d ? { items: d.items.filter((x) => x.id !== tp.id) } : d));
       toast(t('Deleted the template {name}', { name: tp.name }));
+      document.getElementById('rev-templates')?.focus();
       if (tp.id === orgDefault) onDefaultRemoved();
     } catch (err) {
       toastError(err);
@@ -218,7 +219,9 @@ function TemplatesList({
 
   return (
     <section className="card" aria-labelledby="rev-templates">
-      <h2 id="rev-templates">{t('Workflow templates')}</h2>
+      <h2 id="rev-templates" tabIndex={-1}>
+        {t('Workflow templates')}
+      </h2>
       <p className="muted">
         {t(
           'Templates are saved from a proof’s review settings. Here you can see them all, choose which start the review on upload, and delete old ones.',
@@ -251,7 +254,7 @@ function TemplatesList({
                   })}
                 </div>
                 <Switch
-                  label={t('Start the review on upload')}
+                  label={t('Start “{name}” on upload', { name: tp.name })}
                   checked={tp.startOnUpload}
                   disabled={!tp.canEdit}
                   onChange={(v) => void toggleStart(tp, v)}

@@ -5,7 +5,7 @@
 // proofs, comments and PDF text come from the search API as you type.
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, FolderOpen, Search } from 'lucide-react';
+import { ArrowRight, FolderOpen, Search, X } from 'lucide-react';
 import type { Project, SearchHit } from '@opensuite/proof-shared';
 import { api } from '../lib/api';
 import { plural, t } from '../lib/i18n';
@@ -222,6 +222,9 @@ function SwitcherDialog() {
         <kbd className="qs-esc" aria-hidden="true">
           {t('Esc')}
         </kbd>
+        <button type="button" className="icon-btn qs-close" aria-label={t('Close')} onClick={hide}>
+          <X size={18} strokeWidth={1.75} />
+        </button>
       </div>
       <div id={listId} role="listbox" aria-label={t('Results')} className="qs-list">
         {projectOptions.length > 0 && (

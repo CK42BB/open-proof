@@ -324,13 +324,13 @@ export function ProjectPage() {
               </option>
             ))}
           </select>
-          {filterLabel && (
-            <span className="small muted" role="status">
-              {plural(here.length, '{n} proof with {label}', '{n} proofs with {label}', {
-                label: filterLabel.name,
-              })}
-            </span>
-          )}
+          <span className="small muted" role="status">
+            {filterLabel
+              ? plural(here.length, '{n} proof with {label}', '{n} proofs with {label}', {
+                  label: filterLabel.name,
+                })
+              : ''}
+          </span>
         </div>
       )}
 

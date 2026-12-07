@@ -177,15 +177,15 @@ export async function buildApp(
     }
   });
 
-  if (config.metrics) {
+  // Off unless the operator turns it on; a plain 404 then, not the web app.
+  app.get('/metrics', { config: { rateLimit: false } }, async (req, reply) => {
+    if (!config.metrics) return reply.code(404).send({ error: 'not_found' });
     const token = config.metrics.token;
-    app.get('/metrics', { config: { rateLimit: false } }, async (req, reply) => {
-      if (token && req.headers.authorization !== `Bearer ${token}`)
-        return reply.code(401).send({ error: 'unauthorized' });
-      reply.header('Content-Type', 'text/plain; version=0.0.4');
-      return metricsText(ctx);
-    });
-  }
+    if (token && req.headers.authorization !== `Bearer ${token}`)
+      return reply.code(401).send({ error: 'unauthorized' });
+    reply.header('Content-Type', 'text/plain; version=0.0.4');
+    return metricsText(ctx);
+  });
 
   await app.register(
     async (api) => {
