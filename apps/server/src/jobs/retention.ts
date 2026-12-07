@@ -22,11 +22,18 @@ export interface RetentionReport {
   purgedVersions: number;
   deleted: number;
   ipsTruncated: number;
+  abandonedPreviews: number;
 }
 
 export async function runRetention(ctx: Ctx): Promise<RetentionReport> {
   const s = ctx.settings.get();
-  const report: RetentionReport = { archived: 0, purgedVersions: 0, deleted: 0, ipsTruncated: 0 };
+  const report: RetentionReport = {
+    archived: 0,
+    purgedVersions: 0,
+    deleted: 0,
+    ipsTruncated: 0,
+    abandonedPreviews: 0,
+  };
 
   if (s.archiveAfterDays > 0) {
     const stale = await ctx.db
@@ -118,5 +125,37 @@ export async function runRetention(ctx: Ctx): Promise<RetentionReport> {
 
   if (s.ipRetentionDays > 0)
     report.ipsTruncated = await truncateIps(ctx, before(s.ipRetentionDays));
+  report.abandonedPreviews = await cleanupAbandonedDerivatives(ctx);
   return report;
+}
+
+/**
+ * Browser-made video and audio previews (ADR 0008) are uploaded under an attempt id; only the
+ * attempt that finished is used. Remove the others once the version is ready (recent versions
+ * only: abandoned attempts happen around upload time, and listing storage isn't free).
+ */
+export async function cleanupAbandonedDerivatives(ctx: Ctx) {
+  const versions = await ctx.db
+    .selectFrom('proof_versions')
+    .select(['id', 'proof_id', 'number', 'render_rev'])
+    .where('render_status', '=', 'ready')
+    .where('render_rev', 'is not', null)
+    .where('created_at', '>', before(7))
+    .where('media_json', 'is not', null)
+    .limit(500)
+    .execute();
+  let removed = 0;
+  for (const v of versions) {
+    const root = renditionPrefix(v.proof_id, v.number, '').replace(/\/+$/, '/');
+    const revs = new Set<string>();
+    for await (const key of ctx.storage.list(root)) {
+      const rev = key.slice(root.length).split('/')[0];
+      if (rev && rev !== v.render_rev) revs.add(rev);
+    }
+    for (const rev of revs) {
+      await ctx.storage.deletePrefix(`${root}${rev}/`).catch(() => {});
+      removed++;
+    }
+  }
+  return removed;
 }

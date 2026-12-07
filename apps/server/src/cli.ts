@@ -15,6 +15,7 @@ import {
   VERSION,
 } from '@opensuite/proof-shared';
 import { envKey, loadConfig, type Config } from './config.js';
+import { sql } from 'kysely';
 import { migrate, MIGRATIONS, openDatabase } from './db/index.js';
 import { hashPassword, randomToken } from './lib/crypto.js';
 import { nowIso } from './lib/time.js';
@@ -22,6 +23,7 @@ import { ulid } from './lib/ids.js';
 import { makePdf } from './lib/pdf-writer.js';
 import { runIsolated } from './modules/render/runner.js';
 import { createStorage } from './modules/files/storage.js';
+import { clockCheck, contentOriginCheck, ffmpegCheck, type Check } from './lib/doctor.js';
 import type { OpsEnv } from './modules/ops/backup.js';
 
 const HELP = `${product.name} ${VERSION} — administration CLI
@@ -94,8 +96,6 @@ async function withOps<T>(fn: (env: OpsEnv) => Promise<T>, opts: { migrate?: boo
 }
 
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
-
-type Check = { name: string; ok: boolean | 'warn'; detail: string };
 
 async function doctor(): Promise<Check[]> {
   const checks: Check[] = [];
@@ -182,18 +182,25 @@ async function doctor(): Promise<Check[]> {
       rmSync(dir, { recursive: true, force: true });
     }
   }
-  checks.push({
-    name: 'Content origin',
-    ok: config.contentUrl ? true : 'warn',
-    detail: config.contentUrl
-      ? `${config.contentUrl} (separate from the app origin)`
-      : `not set; HTML5 banner review stays off until ${envKey('CONTENT_URL')} is configured`,
-  });
-  checks.push({
-    name: 'Email (SMTP)',
-    ok: config.smtp ? true : 'warn',
-    detail: config.smtp ? 'configured' : 'not set; reviewers won’t get email invitations',
-  });
+  checks.push(await storageCheck(config));
+  checks.push(contentOriginCheck(config));
+  checks.push(await smtpCheck(config));
+  if (config.ffmpeg) checks.push(await ffmpegCheck(config.ffmpeg.ffmpeg));
+  // Clock skew: compared with services the admin configured (no other outbound calls).
+  const clocks: Array<{ source: string; at: number }> = [];
+  if (config.database.kind === 'postgres') {
+    try {
+      const handle = await openDatabase(config);
+      try {
+        const r = await sql<{ now: Date | string }>`SELECT now() AS now`.execute(handle.db);
+        clocks.push({ source: 'PostgreSQL', at: new Date(r.rows[0]!.now).getTime() });
+      } finally {
+        await handle.close();
+      }
+    } catch {
+      /* reported by the database check */
+    }
+  }
   if (config.oidc) {
     try {
       const res = await fetch(`${config.oidc.issuer}/.well-known/openid-configuration`, {
@@ -204,11 +211,66 @@ async function doctor(): Promise<Check[]> {
         ok: res.ok,
         detail: res.ok ? config.oidc.issuer : `discovery returned HTTP ${res.status}`,
       });
+      const date = res.headers.get('date');
+      if (date) clocks.push({ source: 'the sign-on provider', at: Date.parse(date) });
     } catch (err) {
       checks.push({ name: 'Single sign-on', ok: false, detail: (err as Error).message });
     }
   }
+  checks.push(clockCheck(clocks));
   return checks;
+}
+
+async function storageCheck(config: Config): Promise<Check> {
+  const storage = createStorage(config);
+  const key = `.doctor/${randomToken(8)}`;
+  try {
+    const { Readable } = await import('node:stream');
+    await storage.put(key, Readable.from(Buffer.from('ok')), 2, 'text/plain');
+    const st = await storage.stat(key);
+    await storage.delete(key);
+    if (st?.size !== 2) throw new Error('wrote a test file but could not read it back');
+    return {
+      name: 'File storage',
+      ok: true,
+      detail: storage.kind === 's3' ? `S3 bucket ${config.s3!.bucket}` : config.filesDir,
+    };
+  } catch (err) {
+    return { name: 'File storage', ok: false, detail: (err as Error).message };
+  }
+}
+
+async function smtpCheck(config: Config): Promise<Check> {
+  if (!config.smtp)
+    return {
+      name: 'Email (SMTP)',
+      ok: 'warn',
+      detail: 'not set; reviewers won’t get email invitations or reminders',
+    };
+  if (config.smtp.url.startsWith('outbox:'))
+    return {
+      name: 'Email (SMTP)',
+      ok: 'warn',
+      detail: 'writing mail to a file (development only)',
+    };
+  try {
+    const nodemailer = (await import('nodemailer')).default;
+    const t = nodemailer.createTransport(config.smtp.url);
+    await Promise.race([
+      t.verify(),
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('timed out after 15 s')), 15_000),
+      ),
+    ]);
+    t.close();
+    return {
+      name: 'Email (SMTP)',
+      ok: true,
+      detail: `server accepted a connection; from ${config.smtp.from}`,
+    };
+  } catch (err) {
+    return { name: 'Email (SMTP)', ok: false, detail: (err as Error).message };
+  }
 }
 
 async function main() {

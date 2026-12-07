@@ -542,3 +542,29 @@ describe('retention', () => {
     expect(truncateIp('198.51.100.0')).toBe('198.51.100.0');
   });
 });
+
+describe('metrics', () => {
+  it('serves Prometheus metrics when the operator turns them on, behind the token', async () => {
+    const m = await startTestServer({ METRICS: 'true', METRICS_TOKEN: 'scrape-me' });
+    try {
+      const o = await setupOrg(m);
+      const p = (await o.post('/projects', { name: 'M' })).body.id;
+      const r = await tusUpload(o, { filename: 'a.png', projectId: p }, await makeImage(64, 64));
+      expect(r.status?.status).toBe('done');
+      await renders(m);
+      expect((await m.app.inject({ url: '/metrics' })).statusCode).toBe(401);
+      const res = await m.app.inject({
+        url: '/metrics',
+        headers: { authorization: 'Bearer scrape-me' },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toMatch(/_render_queue_jobs\{status="queued"\} 0/);
+      expect(res.body).toMatch(/_render_jobs_total\{format="png",status="done"\} 1/);
+      expect(res.body).toMatch(/_objects\{kind="proofs"\} 1/);
+    } finally {
+      await m.close();
+    }
+    // Off by default.
+    expect((await srv.app.inject({ url: '/metrics' })).statusCode).toBe(404);
+  });
+});

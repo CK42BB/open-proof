@@ -49,6 +49,9 @@ const ProductEnv = z.object({
   OUTBOUND_PRIVATE_HOSTS: list,
   /** Web Push sends through browser vendors' push services: on only when an operator says so. */
   WEB_PUSH: bool,
+  /** Prometheus /metrics (off by default); with a token, scrapers send it as a bearer token. */
+  METRICS: bool,
+  METRICS_TOKEN: opt,
   WEB_DIR: opt,
   WEB_DIST: opt,
   /** Separate origin for user content (PRD §8.1). Required for HTML5 packages (F-10). */
@@ -122,6 +125,7 @@ export interface Config {
   trustProxy: boolean;
   outboundPrivateHosts: string[];
   webPush: boolean;
+  metrics: null | { token: string | null };
   webDir: string | null;
   contentUrl: string | null;
   /** Finished files (originals and renditions) when S3 isn't configured. */
@@ -273,6 +277,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     trustProxy: pe.TRUST_PROXY,
     outboundPrivateHosts: pe.OUTBOUND_PRIVATE_HOSTS.map((h) => h.toLowerCase()),
     webPush: pe.WEB_PUSH,
+    metrics: pe.METRICS ? { token: pe.METRICS_TOKEN ?? null } : null,
     webDir,
     contentUrl,
     filesDir: path.join(dataDir, 'files'),

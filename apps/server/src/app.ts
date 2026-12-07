@@ -41,6 +41,7 @@ import { templateRoutes } from './modules/templates/routes.js';
 import { versionReady } from './modules/workflow/service.js';
 import { createRequire } from 'node:module';
 import { Tasks } from './lib/tasks.js';
+import { metricsText } from './lib/metrics.js';
 
 export interface BuiltApp {
   app: FastifyInstance;
@@ -175,6 +176,16 @@ export async function buildApp(
       return reply.code(503).send({ ok: false });
     }
   });
+
+  if (config.metrics) {
+    const token = config.metrics.token;
+    app.get('/metrics', { config: { rateLimit: false } }, async (req, reply) => {
+      if (token && req.headers.authorization !== `Bearer ${token}`)
+        return reply.code(401).send({ error: 'unauthorized' });
+      reply.header('Content-Type', 'text/plain; version=0.0.4');
+      return metricsText(ctx);
+    });
+  }
 
   await app.register(
     async (api) => {
