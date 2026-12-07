@@ -52,7 +52,7 @@ export const MIGRATIONS: Record<string, { up: (db: Kysely<any>, d: Dialect) => P
   '0005_workflow_compliance': m0005,
 };
 
-export async function migrate(handle: DbHandle): Promise<string[]> {
+function migrator(handle: DbHandle) {
   const provider: MigrationProvider = {
     async getMigrations() {
       const out: Record<string, Migration> = {};
@@ -62,10 +62,26 @@ export async function migrate(handle: DbHandle): Promise<string[]> {
       return out;
     },
   };
-  const migrator = new Migrator({ db: handle.db, provider });
-  const { error, results } = await migrator.migrateToLatest();
+  return new Migrator({ db: handle.db, provider });
+}
+
+export async function migrate(handle: DbHandle): Promise<string[]> {
+  const { error, results } = await migrator(handle).migrateToLatest();
   if (error) throw error;
   return (results ?? []).filter((r) => r.status === 'Success').map((r) => r.migrationName);
+}
+
+/** Migrate up to and including `name` (restore brings an empty database to a backup's level). */
+export async function migrateTo(handle: DbHandle, name: string): Promise<string[]> {
+  const { error, results } = await migrator(handle).migrateTo(name);
+  if (error) throw error;
+  return (results ?? []).filter((r) => r.status === 'Success').map((r) => r.migrationName);
+}
+
+/** Names of the migrations applied to this database, in order. */
+export async function appliedMigrations(handle: DbHandle): Promise<string[]> {
+  const all = await migrator(handle).getMigrations();
+  return all.filter((m) => m.executedAt).map((m) => m.name);
 }
 
 export const bool = (v: unknown) => v === 1 || v === true || v === '1';

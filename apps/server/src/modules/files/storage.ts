@@ -2,7 +2,7 @@
 // Blob storage: local disk by default, any S3-compatible service optionally.
 // Ported from Chat apps/server/src/modules/files/storage.ts @ 6faa2f5. Proof additions:
 // putFile (move a finished local file in), stat (for HTTP range requests) and deletePrefix
-// (renditions are a cache that's replaced on re-render).
+// (renditions are a cache that's replaced on re-render), list (backup walks every object).
 import { createReadStream, createWriteStream } from 'node:fs';
 import { copyFile, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -19,6 +19,8 @@ export interface Storage {
   stat(key: string): Promise<{ size: number } | null>;
   delete(key: string): Promise<void>;
   deletePrefix(prefix: string): Promise<void>;
+  /** Every key that starts with `prefix` ('' for all), in no particular order. */
+  list(prefix: string): AsyncIterable<string>;
   /** Local file path if available (render workers read sources in place). */
   localPath?(key: string): string;
 }
@@ -89,6 +91,26 @@ class LocalStorage implements Storage {
       if (!entries || entries.length) break;
       await rm(parent, { recursive: true, force: true });
       parent = path.dirname(parent);
+    }
+  }
+
+  async *list(prefix: string): AsyncIterable<string> {
+    const root = path.resolve(this.root);
+    // Walk from the deepest directory the prefix names, then filter by the full prefix.
+    const dirPart = prefix.includes('/') ? prefix.slice(0, prefix.lastIndexOf('/')) : '';
+    const start = dirPart ? this.localPath(dirPart) : root;
+    const stack = [start];
+    while (stack.length) {
+      const dir = stack.pop()!;
+      const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+      for (const e of entries) {
+        const abs = path.join(dir, e.name);
+        if (e.isDirectory()) stack.push(abs);
+        else if (e.isFile()) {
+          const key = path.relative(root, abs).split(path.sep).join('/');
+          if (key.startsWith(prefix)) yield key;
+        }
+      }
     }
   }
 }
@@ -197,6 +219,22 @@ class S3Storage implements Storage {
         await this.client.send(
           new this.s3.DeleteObjectsCommand({ Bucket: this.cfg.bucket, Delete: { Objects: keys } }),
         );
+      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (token);
+  }
+
+  async *list(prefix: string): AsyncIterable<string> {
+    await this.init();
+    let token: string | undefined;
+    do {
+      const page = await this.client.send(
+        new this.s3.ListObjectsV2Command({
+          Bucket: this.cfg.bucket,
+          Prefix: prefix || undefined,
+          ContinuationToken: token,
+        }),
+      );
+      for (const o of (page.Contents ?? []) as { Key: string }[]) yield o.Key;
       token = page.IsTruncated ? page.NextContinuationToken : undefined;
     } while (token);
   }

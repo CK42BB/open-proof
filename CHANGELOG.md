@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Backups and data portability (milestone M4):
+  - `oproof backup --out FILE [--no-renditions]`: the whole instance (every table as JSON Lines, every stored file) in one `.tar.gz` from a consistent snapshot, while the server runs. Independent of the database, with a manifest and `SHA256SUMS`. Previews can be left out; they're a cache. The generated secret is included, with a warning.
+  - `oproof restore FILE [--force]`: into an empty instance only (`--force` erases it first); checks every checksum first, refuses backups from newer versions, restores older backups into newer builds, and moves SQLite to PostgreSQL and back.
+  - `oproof export --out FILE [--project ID]...` and `oproof import FILE`: projects with originals, comments, review stages and decision records in a documented neutral format ([export format](docs/export-format.md)), with no passwords, tokens, sessions or share links. People are matched by email; unknown people become deactivated accounts. Decision records re-import identically.
+  - An admin checklist in the admin guide, and `scripts/admin-checklist.sh`, which CI runs against the Docker image.
+
 - Video, audio and PSD review (milestone M3):
   - Video (MP4, MOV, M4V, WebM) and audio (MP3, M4A, AAC, WAV, OGG, Opus, FLAC). Browsers decode; the uploader's browser prepares the poster, scrub thumbnails, waveform and metadata (ADR 0008). An optional, admin-supplied ffmpeg (`OPROOF_FFMPEG_PATH`) prepares them on the server instead and makes VP9/Opus WebM copies of formats browsers can't play.
   - Frame-accurate playback (requestVideoFrameCallback), comments on a frame or a range, shapes that belong to their frame, rational frame rates, SMPTE timecode with drop-frame from the file's timecode track, J/K/L shuttle, frame steps, in/out loop, timeline markers and scrub thumbnails, zoomable audio waveform, a time display preference.

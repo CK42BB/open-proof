@@ -111,19 +111,126 @@ Files live under `<data>/files` (or your S3 bucket). Uploads in progress sit in 
 
 Run inside the container with `docker exec oproof oproof <command>`:
 
-| Command                                    | What it does                                                   |
-| ------------------------------------------ | -------------------------------------------------------------- |
-| `oproof doctor`                            | Checks configuration, data directory, database, renderers, SSO |
-| `oproof render --rebuild [--version ID]`   | Prepares previews again (all versions, or one)                 |
-| `oproof migrate`                           | Applies database migrations (also done at every start)         |
-| `oproof create-admin --email E [--name N]` | Creates an owner (prints a generated password)                 |
-| `oproof reset-password --email E`          | Sets a new password and signs out every session                |
+| Command                                      | What it does                                                   |
+| -------------------------------------------- | -------------------------------------------------------------- |
+| `oproof doctor`                              | Checks configuration, data directory, database, renderers, SSO |
+| `oproof render --rebuild [--version ID]`     | Prepares previews again (all versions, or one)                 |
+| `oproof migrate`                             | Applies database migrations (also done at every start)         |
+| `oproof create-admin --email E [--name N]`   | Creates an owner (prints a generated password)                 |
+| `oproof reset-password --email E`            | Sets a new password and signs out every session                |
+| `oproof backup --out FILE [--no-renditions]` | Writes the whole instance to one `.tar.gz` (see below)         |
+| `oproof restore FILE [--force]`              | Restores a backup into an empty instance                       |
+| `oproof export --out FILE [--project ID]…`   | Exports projects with originals and review history             |
+| `oproof import FILE`                         | Imports an export into this instance                           |
+| `oproof seed-demo`                           | Fills an empty instance with a fictional studio to explore     |
 
-Backup, restore and export commands arrive in M4. Until then, back up the data volume (stop the container first for a consistent SQLite copy).
+## Backups, restore and moving data
+
+### Back up
+
+```sh
+docker exec oproof oproof backup --out /data/backup-$(date +%F).tar.gz
+docker cp oproof:/data/backup-$(date +%F).tar.gz .   # then copy it off the server
+docker exec oproof rm /data/backup-$(date +%F).tar.gz
+```
+
+A backup is one `.tar.gz` holding every table as JSON Lines and every stored file (originals and previews), read from one consistent snapshot. It runs while the server is up. It doesn't depend on the database: a backup made on SQLite restores into PostgreSQL and the other way round, and a backup from an older version restores into a newer one (the database is upgraded afterwards).
+
+- **Previews are a cache.** `--no-renditions` leaves them out, which makes the backup much smaller. After restoring such a backup, every version is queued and prepared again when the server starts (video and audio without ffmpeg are prepared again by the first browser that opens them).
+- **The secret.** If `OPROOF_SECRET` isn't set, the generated `secret.key` is in the backup, and the command warns you: it decrypts share links and OpenChat webhook URLs, so keep the backup as safe as the server. If you set `OPROOF_SECRET`, keep that value with your backups; a restore needs the same value.
+- **Check a backup** without restoring it: `tar -xzf backup.tar.gz -C /tmp/check && cd /tmp/check && sha256sum -c SHA256SUMS`. `manifest.json` lists the version, database, schema level, and row and file counts.
+- Schedule it with cron on the host, e.g. nightly, and keep several generations off the server.
+
+### Restore
+
+Restore goes into an **empty** instance: a fresh data volume and, for PostgreSQL, an empty database. Stop the server first.
+
+```sh
+docker compose stop app
+docker run --rm -v oproof-restored:/data -v "$PWD":/backup \
+  -e OPROOF_PUBLIC_URL=https://proof.example.com ghcr.io/ck42bb/oproof:latest \
+  oproof restore /backup/backup-2026-12-01.tar.gz
+```
+
+Then point the `app` service at the restored volume (or restore into the original volume after moving it aside) and start it. Restore checks every checksum before it changes anything, refuses a backup made by a newer version, and refuses an instance that already has people or projects. `--force` erases everything in the target first; use it only when you mean it.
+
+### Move from SQLite to PostgreSQL
+
+1. `oproof backup --out /data/move.tar.gz` on the SQLite instance, then stop it.
+2. Create an empty PostgreSQL database and set `DATABASE_URL=postgres://user:pass@host:5432/db`.
+3. Copy the backup out of the old volume, then run `oproof restore` with that `DATABASE_URL` against a **new** data volume (files come from the backup, and restore wants empty storage), as in [Restore](#restore).
+4. Point the `app` service at the new volume, add `DATABASE_URL` to `.env`, start it and run `oproof doctor`.
+
+The same steps move an instance to another server, or from local disk to S3 storage (set the `S3_*` variables before restoring).
+
+### Export and import projects
+
+`oproof export` is for data portability, not backups. It writes chosen projects (`--project ID`, repeatable; all by default) with their folders, proofs, versions with original files and SHA-256, threads, comments with edit history, mentions, participants, review stages and the append-only decision records, in a documented format: [export format](export-format.md). It leaves out everything that grants access or is specific to this server: passwords, sessions, tokens, two-factor secrets, share links, notifications, push subscriptions, the audit log and previews.
+
+`oproof import FILE` brings an export into any instance. People are matched by email; someone who doesn't have an account yet gets a **deactivated** account without a password, listed in the report, so their comments and decisions keep their author (reactivate them in Administration → People). Guests are matched by email. Ids are kept, so decision records come out identical. A project that already exists is skipped, so importing the same file twice is safe. Originals are checked against their SHA-256 and queued to be prepared when the server starts.
+
+Set up the target instance first (owner account via the setup wizard or `create-admin`), so your own account is matched by email.
 
 ## Upgrades
 
-Pull the new image and restart. Migrations run automatically at start-up and are forward-only. Read the [changelog](../CHANGELOG.md) first.
+Back up, pull the new image and restart. Migrations run automatically at start-up and are forward-only. Read the [changelog](../CHANGELOG.md) first.
+
+```sh
+docker exec oproof oproof backup --out /data/pre-upgrade.tar.gz
+docker compose pull && docker compose up -d
+docker exec oproof oproof doctor
+```
+
+## Admin checklist
+
+Run through this on a fresh VPS with Docker to check an install end to end. `scripts/admin-checklist.sh` runs the same steps without a browser (CI runs it against the image on every change; `--local` runs it against a source build).
+
+1. Install and start:
+
+   ```sh
+   git clone https://github.com/CK42BB/open-proof.git && cd open-proof/deploy/compose
+   cp .env.example .env   # set OPROOF_DOMAIN
+   docker compose up -d
+   ```
+
+2. `docker exec oproof oproof doctor` reports no `FAIL` lines (`warn` lines name optional features).
+3. Create the owner: `docker exec oproof oproof create-admin --email you@example.com --name "Your Name"`. Note the printed password.
+4. Open `https://<OPROOF_DOMAIN>`, sign in, and change the password in Your account → Security. `curl -s https://<OPROOF_DOMAIN>/readyz` returns `{"ok":true}`.
+5. Upload and review: create a project, upload an image and a PDF, wait for the previews, leave a comment, **Send for review** to yourself as a guest email, and record a decision.
+6. Back up while it runs, and copy the backup off the server:
+
+   ```sh
+   docker exec oproof oproof backup --out /data/check.tar.gz
+   docker cp oproof:/data/check.tar.gz . && docker exec oproof rm /data/check.tar.gz
+   ```
+
+7. Restore into a fresh volume and start a second instance from it:
+
+   ```sh
+   docker volume create oproof-check
+   docker run --rm -v oproof-check:/data -v "$PWD":/backup -e OPROOF_PUBLIC_URL=http://localhost:8091 \
+     ghcr.io/ck42bb/oproof:latest oproof restore /backup/check.tar.gz
+   docker run -d --name oproof-check -v oproof-check:/data -p 127.0.0.1:8091:8081 \
+     -e OPROOF_PUBLIC_URL=http://localhost:8091 ghcr.io/ck42bb/oproof:latest
+   curl -s http://127.0.0.1:8091/readyz
+   ```
+
+   Sign in there (an SSH tunnel to port 8091 works) with the same account: the project, comments and decision are all there.
+
+8. Export and import into another fresh instance:
+
+   ```sh
+   docker exec oproof oproof export --out /data/export.tar.gz
+   docker cp oproof:/data/export.tar.gz .
+   docker volume create oproof-import
+   docker run --rm -v oproof-import:/data -v "$PWD":/backup -e OPROOF_PUBLIC_URL=http://localhost:8092 \
+     ghcr.io/ck42bb/oproof:latest oproof import /backup/export.tar.gz
+   ```
+
+   The report lists the imported projects and the deactivated accounts it created. Export that instance again and compare the decision records: `projects/*/decisions.jsonl` in both archives are identical.
+
+9. Upgrade: follow [Upgrades](#upgrades); `oproof doctor` passes afterwards.
+10. Clean up: `docker rm -f oproof-check && docker volume rm oproof-check oproof-import`.
 
 ## Video and audio
 
