@@ -106,6 +106,12 @@ sign_in() {
 decisions() {
   local dir="$WORK/x-$(basename "$1" .tar.gz)"
   mkdir -p "$dir"
+  if [[ $MODE == docker ]]; then
+    # Archives are private to the container's user (they hold everything); let the host read
+    # this one to compare it. The image has node, so no extra tools are assumed.
+    docker run --rm -v "$WORK:/work" --entrypoint node "$IMAGE" \
+      -e "require('fs').chmodSync('/work/$1', 0o644)"
+  fi
   tar -xzf "$WORK/$1" -C "$dir"
   node -e '
     const fs = require("fs"), path = require("path");
