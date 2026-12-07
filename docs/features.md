@@ -12,6 +12,8 @@ This page tours what's in the current release (milestone M2), then lists what's 
 - [6. Review and approve](#6-review-and-approve)
 - [7. Clients review without an account](#7-clients-review-without-an-account)
 - [8. Compare versions](#8-compare-versions)
+- [9. Video and audio](#9-video-and-audio)
+- [10. Find anything, label everything](#10-find-anything-label-everything)
 - [More screenshots](#more-screenshots)
 - [Coming next](#coming-next)
 - [What we deliberately don't do](#what-we-deliberately-dont-do)
@@ -106,6 +108,10 @@ Side by side (zoom and pan together), overlay with an opacity slider, or a swipe
 Frame-accurate comments on video: draw on a paused frame, or comment on a range between in and out marks. SMPTE timecode (drop-frame when the file says so), frame numbers or seconds; J/K/L shuttle, frame steps, loops, scrub thumbnails on the timeline. Audio gets a zoomable waveform with range comments. Browsers do the decoding, so no codecs ship with the server; an ffmpeg your admin provides makes playable copies of formats browsers can't play, such as ProRes.
 
 Photoshop files (.psd, .psb) are reviewed from their flattened image.
+
+## 10. Find anything, label everything
+
+Press Ctrl+K (⌘K on a Mac) anywhere to jump to a project, a proof, a comment or a line of text inside a PDF. The search page lists everything that matches, with the matching words highlighted and a filter by project. Org-defined labels sort proofs across projects, and each project's page filters by them. Anyone with access can check an approval certificate against the live record on its verification page. Admins set the default workflow and reminders for everyone, and retention rules that archive quiet projects, remove previews of archived ones, and (only if you opt in) delete them; legal hold exempts a project.
 
 ## More screenshots
 

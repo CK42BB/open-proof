@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // M0 flows in a real browser: setup wizard → shell → invite → register → sign out / in,
 // themes, and the 360 px layout.
+import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { product } from '@opensuite/brand';
 
 const PASSWORD = 'e2e-test-password';
+const OWNER_SESSION = path.join(process.env.E2E_DATA_DIR ?? '.', 'owner-session.json');
 let inviteUrl = '';
 
 async function signIn(page: Page, email: string) {
@@ -34,6 +36,9 @@ test.describe.serial('foundation', () => {
     await expect(page.getByRole('heading', { name: 'Projects', level: 1 })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Main' })).toContainText('Harrow Studio');
     await expect(page.getByRole('link', { name: 'Administration' })).toBeVisible();
+    // Later specs reuse the owner's session instead of signing in again (sign-in is rate
+    // limited per address).
+    await page.context().storageState({ path: OWNER_SESSION });
   });
 
   test('an admin creates an invite link', async ({ page }) => {

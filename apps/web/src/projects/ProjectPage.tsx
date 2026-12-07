@@ -19,8 +19,10 @@ import {
   canEditProjectContent,
   canManageProject,
   type Folder,
+  type Label,
   type Project,
   type Proof,
+  type WorkflowTemplate,
 } from '@opensuite/proof-shared';
 import { api, ApiError, errorMessage } from '../lib/api';
 import { fullTime, relativeTime } from '../lib/format';
@@ -44,6 +46,10 @@ import {
 } from '../components/ui';
 import { NotFound } from '../pages/Home';
 import { MembersModal } from './MembersModal';
+import { LabelChips } from '../components/Labels';
+import { sortLabels } from '../lib/labels';
+import { templatesForProject } from '../lib/templates';
+import { Switch } from '../components/ui';
 import { onEvent } from '../lib/realtime';
 import './projects.css';
 
@@ -111,7 +117,28 @@ export function ProjectPage() {
     return out;
   }, [folders, folderId]);
   const childFolders = folders.filter((f) => (f.parentId ?? null) === (folderId ?? null));
-  const here = (proofs ?? []).filter((p) => (p.folderId ?? null) === (folderId ?? null));
+  const labelId = params.get('label');
+  const inFolder = (proofs ?? []).filter((p) => (p.folderId ?? null) === (folderId ?? null));
+  // Labels in use in this project (the filter only offers what can match).
+  const usedLabels = useMemo(() => {
+    const m = new Map<string, Label>();
+    for (const p of proofs ?? []) for (const l of p.labels ?? []) m.set(l.id, l);
+    return sortLabels([...m.values()]);
+  }, [proofs]);
+  const filterLabel = usedLabels.find((l) => l.id === labelId) ?? null;
+  const here = labelId
+    ? inFolder.filter((p) => (p.labels ?? []).some((l) => l.id === labelId))
+    : inFolder;
+  const setLabelFilter = (id: string) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (id) next.set('label', id);
+        else next.delete('label');
+        return next;
+      },
+      { replace: true },
+    );
 
   const upload = useCallback(
     (files: File[]) => {
@@ -280,7 +307,47 @@ export function ProjectPage() {
         </ul>
       )}
 
-      {here.length === 0 && childFolders.length === 0 ? (
+      {usedLabels.length > 0 && (
+        <div className="row wrap proof-filters">
+          <label htmlFor="label-filter" className="small">
+            {t('Filter by label')}
+          </label>
+          <select
+            id="label-filter"
+            value={filterLabel?.id ?? ''}
+            onChange={(e) => setLabelFilter(e.target.value)}
+          >
+            <option value="">{t('All proofs')}</option>
+            {usedLabels.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+          {filterLabel && (
+            <span className="small muted" role="status">
+              {plural(here.length, '{n} proof with {label}', '{n} proofs with {label}', {
+                label: filterLabel.name,
+              })}
+            </span>
+          )}
+        </div>
+      )}
+
+      {labelId && here.length === 0 && inFolder.length > 0 ? (
+        <EmptyState
+          title={t('No proofs here have this label')}
+          action={
+            <button type="button" className="btn" onClick={() => setLabelFilter('')}>
+              {t('Show all proofs')}
+            </button>
+          }
+        >
+          {folderId
+            ? t('Try the project’s top level or another folder, or show all proofs.')
+            : t('Proofs in folders are filtered inside each folder.')}
+        </EmptyState>
+      ) : here.length === 0 && childFolders.length === 0 ? (
         <EmptyState
           icon={<Upload size={32} strokeWidth={1.5} />}
           title={folderId ? t('This folder is empty') : t('Upload your first files')}
@@ -394,6 +461,7 @@ function ProofCard({ proof, onEdit }: { proof: Proof; onEdit?: () => void }) {
           )}
           <span title={fullTime(proof.updatedAt)}>{relativeTime(proof.updatedAt)}</span>
         </div>
+        <LabelChips labels={proof.labels ?? []} />
         {v && <RenderState version={v} live={false} />}
       </div>
     </article>
@@ -571,15 +639,25 @@ function ProjectSettingsModal({ project, onClose }: { project: Project; onClose:
   const navigate = useNavigate();
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description);
+  const [templateId, setTemplateId] = useState(project.defaultTemplateId ?? '');
+  const [templates, setTemplates] = useState<WorkflowTemplate[] | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const patch = async (body: Record<string, unknown>) => {
+  useEffect(() => {
+    api
+      .get<{ items: WorkflowTemplate[] }>(`/workflow-templates?projectId=${project.id}`)
+      .then((r) => setTemplates(templatesForProject(r.items, project.id)))
+      .catch(() => setTemplates([]));
+  }, [project.id]);
+  const patch = async (body: Record<string, unknown>, close = true) => {
     try {
       const p = await api.patch<Project>(`/projects/${project.id}`, body);
       useProjects.getState().upsertProject(p);
-      onClose();
+      if (close) onClose();
+      return true;
     } catch (err) {
       setError(errorMessage(err));
+      return false;
     }
   };
   async function remove() {
@@ -647,7 +725,13 @@ function ProjectSettingsModal({ project, onClose }: { project: Project; onClose:
           className="stack"
           onSubmit={(e) => {
             e.preventDefault();
-            void patch({ name, description });
+            void patch({
+              name,
+              description,
+              ...((project.defaultTemplateId ?? '') !== templateId
+                ? { defaultTemplateId: templateId || null }
+                : {}),
+            });
           }}
         >
           {error && <Alert kind="error">{error}</Alert>}
@@ -664,11 +748,53 @@ function ProjectSettingsModal({ project, onClose }: { project: Project; onClose:
             onChange={(e) => setDescription(e.target.value)}
             maxLength={4000}
           />
+          <div className="field">
+            <label htmlFor="project-template">{t('Default workflow for new proofs')}</label>
+            <select
+              id="project-template"
+              value={templateId}
+              disabled={!templates}
+              aria-describedby="project-template-hint"
+              onChange={(e) => setTemplateId(e.target.value)}
+            >
+              <option value="">{t('The organization’s default')}</option>
+              {templates?.map((tp) => (
+                <option key={tp.id} value={tp.id}>
+                  {tp.scope === 'org'
+                    ? t('{name} (everyone)', { name: tp.name })
+                    : t('{name} (this project)', { name: tp.name })}
+                </option>
+              ))}
+            </select>
+            <div id="project-template-hint" className="field-hint">
+              {templates && templates.length === 0
+                ? t(
+                    'No workflow templates yet. Save one from a proof’s review settings when you send it for review.',
+                  )
+                : t(
+                    'New proofs here get this template’s stages and reviewers. Proofs already uploaded keep theirs.',
+                  )}
+            </div>
+          </div>
           <p className="small muted">
             {t(
               'Archiving makes the project read-only and hides it from inboxes. You can unarchive it at any time.',
             )}
           </p>
+          {orgAdmin && (
+            <Switch
+              label={t('Legal hold')}
+              hint={t(
+                'While on, retention never removes this project’s previews or deletes it, even when it’s archived. Only administrators can change this.',
+              )}
+              checked={project.legalHold}
+              onChange={(v) =>
+                void patch({ legalHold: v }, false).then(
+                  (ok) => ok && toast(v ? t('Legal hold is on') : t('Legal hold is off')),
+                )
+              }
+            />
+          )}
           {orgAdmin && (
             <fieldset className="stack-tight">
               <legend>{t('Post to {chat}', { chat: brand.products.chat.name })}</legend>

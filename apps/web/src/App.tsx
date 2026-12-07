@@ -24,6 +24,9 @@ import { TwoFactorGate } from './settings/TwoFactorGate';
 import { useGuest } from './lib/guest';
 import { GuestHome, GuestSignedOut, RedeemPage, SharePage } from './pages/Guest';
 import { MyReviews } from './pages/MyReviews';
+import { SearchPage } from './pages/SearchPage';
+import { VerifyPage } from './pages/VerifyPage';
+import { QuickSwitcher } from './components/QuickSwitcher';
 
 // The viewer (canvas, pdf.js glue) loads only when a proof is opened.
 const ProofView = lazy(() => import('./viewer/ProofView').then((m) => ({ default: m.ProofView })));
@@ -162,39 +165,45 @@ function Routed() {
   if (settings?.require2fa && !me.totpEnabled && !me.isBot) return <TwoFactorGate />;
 
   return (
-    <Routes>
-      <Route
-        path="/login"
-        element={
-          <Navigate
-            to={safeReturnTo(new URLSearchParams(location.search).get('returnTo'))}
-            replace
-          />
-        }
-      />
-      <Route path="/setup" element={<Navigate to="/" replace />} />
-      <Route path="/invite/:code" element={<Navigate to="/" replace />} />
-      <Route path="/r/:proofId" element={<RedeemPage />} />
-      <Route path="/s/:token" element={<SharePage />} />
-      {viewerRoutes}
-      <Route
-        path="*"
-        element={
-          <Shell>
-            <Routes>
-              <Route path="/" element={<ProjectsHome />} />
-              <Route path="/projects/:id" element={<ProjectPage />} />
-              <Route path="/settings" element={<SettingsPage />} />
-              <Route path="/settings/notifications" element={<SettingsPage />} />
-              <Route path="/reviews" element={<MyReviews />} />
-              <Route path="/admin/*" element={<AdminPage />} />
-              <Route path="*" element={<NotFound />} />
-            </Routes>
-            <UploadTray />
-          </Shell>
-        }
-      />
-    </Routes>
+    <>
+      <Routes>
+        <Route
+          path="/login"
+          element={
+            <Navigate
+              to={safeReturnTo(new URLSearchParams(location.search).get('returnTo'))}
+              replace
+            />
+          }
+        />
+        <Route path="/setup" element={<Navigate to="/" replace />} />
+        <Route path="/invite/:code" element={<Navigate to="/" replace />} />
+        <Route path="/r/:proofId" element={<RedeemPage />} />
+        <Route path="/s/:token" element={<SharePage />} />
+        {viewerRoutes}
+        <Route
+          path="*"
+          element={
+            <Shell>
+              <Routes>
+                <Route path="/" element={<ProjectsHome />} />
+                <Route path="/projects/:id" element={<ProjectPage />} />
+                <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/settings/notifications" element={<SettingsPage />} />
+                <Route path="/reviews" element={<MyReviews />} />
+                <Route path="/admin/*" element={<AdminPage />} />
+                <Route path="/search" element={<SearchPage />} />
+                <Route path="/verify/:id" element={<VerifyPage />} />
+                <Route path="*" element={<NotFound />} />
+              </Routes>
+              <UploadTray />
+            </Shell>
+          }
+        />
+      </Routes>
+      {/* Ctrl/⌘-K, everywhere a signed-in person goes (the viewer too). */}
+      <QuickSwitcher />
+    </>
   );
 }
 

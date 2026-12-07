@@ -94,6 +94,31 @@ Off by default, because browsers deliver push notifications through their vendor
 - Roles: **owner** (everything, including other owners), **admin** (people, invites, settings), **member**. Every organization keeps at least one active owner.
 - **Deactivating** someone signs them out everywhere immediately and blocks sign-in. Their history stays.
 
+## Labels
+
+**Administration → Labels**: create, rename, recolor and delete the organization's proof labels. Each label has a name (up to 40 characters, unique) and one of seven colors from the annotation palette; everywhere it appears, the color comes with the name. Deleting a label removes it from every proof; the proofs stay. Anyone who can upload to a project can label its proofs, and everyone can filter by labels.
+
+## Review defaults
+
+**Administration → Reviews**:
+
+- **Default workflow:** the workflow template new proofs get in every project, unless a project picks its own (project managers set it in the project's settings, from the organization's templates and that project's own). Templates are saved from a proof's review settings when it's sent for review.
+- **Default reminders:** for review stages with a due date that don't set their own. Remind a number of hours before the due date (up to five, for example `24, 4`), on the due date, then every N hours while overdue (at most 5 times), and tell the proof's owner and the project's managers after N hours overdue. Use 0 to turn a reminder off.
+- **Workflow templates:** every template you can see, with its scope (everyone, or one project) and its stages ("Internal → Client"). Turn **Start the review on upload** on or off, or delete a template. Proofs that already used a template keep their stages; projects that used it as their default fall back to the organization's default.
+
+## Retention and legal hold
+
+**Administration → Retention**. Retention runs every hour, and every action is recorded in the audit log. Each rule is off at 0, except IP shortening, which defaults to 365 days.
+
+| Rule                                                  | What it does                                                                                                                                                                                                             |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Archive projects after N days with no activity        | Archived projects are read-only and hidden from inboxes. A project manager can unarchive at any time.                                                                                                                    |
+| Remove previews of projects archived for N days       | Frees disk space. Originals stay; viewers see "Previews were removed because this project is archived". Unarchiving prepares the previews again.                                                                         |
+| Delete projects archived for N days                   | Deletes the project for good, with every proof, version, comment and decision. Off unless you turn it on, and you're asked to confirm. This can't be undone, so take a [backup](#backups-restore-and-moving-data) first. |
+| Shorten IP addresses on decision records after N days | Keeps only the network part of the address.                                                                                                                                                                              |
+
+**Legal hold:** an org owner or admin can turn on **Legal hold** in a project's settings (the "…" button on the project page). Retention never removes the previews of a project on hold or deletes it, even when it's archived. Turn the hold off when it's no longer needed.
+
 ## How files are prepared
 
 Every uploaded file is checked by its contents (never its name), then prepared in a separate worker process with the time, memory, pixel and page limits above ([ADR 0007](adr/0007-render-isolation.md)). The main server never opens the file, so a damaged or hostile file can only fail its own job. Workers get no database access, no secrets and an empty environment.

@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Search, labels and retention in the web app (milestone M4):
+  - **Quick switcher:** Ctrl/⌘-K on every page (and a search button in the menu) finds projects by name and proofs, comments and PDF text as you type; Enter opens the result, a comment with its conversation selected, PDF text on its page. Listed under `?`.
+  - **Search page** (`/search`): up to 50 results with kind, project › proof, version, page or comment number, matching words highlighted, and a project filter.
+  - **Labels:** admins create, rename, recolor and delete them (Administration → Labels); proof cards show them (dot and name), project pages filter by them, and the file information panel lets contributors set them.
+  - **Certificate verification page** (`/verify/<id>`): the live record (versions with SHA-256, stages, decisions including on-behalf and imported ones) and whether it still matches the certificate, with the PDF to download.
+  - **Administration → Reviews:** the default workflow template, default reminders, and the list of workflow templates (start on upload, delete). **Administration → Retention:** auto-archive, preview removal, deletion of archived projects (confirmed) and IP shortening.
+  - **Project settings:** the project's default workflow template and, for org admins, legal hold.
+  - Previews removed by retention and "due soon" reminders have their own icon and wording.
+
 - Backups and data portability (milestone M4):
   - `oproof backup --out FILE [--no-renditions]`: the whole instance (every table as JSON Lines, every stored file) in one `.tar.gz` from a consistent snapshot, while the server runs. Independent of the database, with a manifest and `SHA256SUMS`. Previews can be left out; they're a cache. The generated secret is included, with a warning.
   - `oproof restore FILE [--force]`: into an empty instance only (`--force` erases it first); checks every checksum first, refuses backups from newer versions, restores older backups into newer builds, and moves SQLite to PostgreSQL and back.
