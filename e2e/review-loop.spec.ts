@@ -73,6 +73,7 @@ test.describe.serial('review loop', () => {
     writeFileSync(path.join(files, 'Tidewell banner.png'), await makeImage(1600, 1000, 'png'));
     writeFileSync(path.join(files, 'Tidewell banner v2.png'), await makeImage(1640, 1000, 'png'));
     writeFileSync(path.join(files, 'Poster.png'), await makeImage(800, 600, 'png'));
+    writeFileSync(path.join(files, 'Menu board.png'), await makeImage(900, 600, 'png'));
     // Version 2 has a dark block in the bottom right: 100 × 80 px, about 2% of the image.
     writeFileSync(
       path.join(files, 'Poster v2.png'),
@@ -318,5 +319,85 @@ test.describe.serial('review loop', () => {
     expect(await owner.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       360,
     );
+  });
+
+  test('M4: a two-stage review, a decision recorded by phone, a lock and a certificate', async () => {
+    await owner.setViewportSize({ width: 1280, height: 860 });
+    await owner.goto(compareProject);
+    const chooser = owner.waitForEvent('filechooser');
+    await owner.getByRole('button', { name: 'Upload files' }).first().click();
+    await (await chooser).setFiles(path.join(files, 'Menu board.png'));
+    const card = owner.getByRole('article').filter({ hasText: 'Menu board' });
+    await expect(card.locator('img')).toBeVisible({ timeout: 60_000 });
+    // The finished upload's tray would cover the bottom of the review panel.
+    await owner.getByRole('button', { name: 'Clear finished' }).click();
+    await card.getByRole('link', { name: 'Menu board' }).first().click();
+    await expect(owner.locator('.stage')).toBeVisible();
+    await owner.getByRole('button', { name: 'Review', exact: true }).click();
+    await owner.getByRole('button', { name: 'Send for review' }).click();
+
+    const dialog = owner.getByRole('dialog', { name: 'Send for review' });
+    await dialog.getByRole('button', { name: 'Add a stage' }).click();
+    const first = dialog.getByRole('group', { name: /Stage 1/ });
+    const second = dialog.getByRole('group', { name: /Stage 2/ });
+    await expect(first.getByLabel('Stage name')).toHaveValue('Internal');
+    await expect(second.getByLabel('Stage name')).toHaveValue('Client');
+    await first.getByLabel('Reviewers in “Internal”').fill('ida@agency.test');
+    await first.getByLabel('Reviewers in “Internal”').press('Enter');
+    await second.getByLabel('Reviewers in “Client”').fill('nora@client.test');
+    await second.getByLabel('Reviewers in “Client”').press('Enter');
+    await second.getByLabel('Start when the stage before is approved').uncheck();
+    await second.getByLabel('Lock the proof once it’s approved').check();
+    await shot(owner, '30-review-stages');
+    await dialog.getByRole('button', { name: 'Send', exact: true }).click();
+
+    const panel = owner.getByRole('complementary', { name: 'Review' });
+    const stages = panel.locator('.stage-timeline');
+    await expect(stages.locator('li').nth(0)).toContainText('In progress');
+    await expect(stages.locator('li').nth(1)).toContainText('Not started');
+    await expect(stages.locator('li').nth(1)).toContainText('starts when you say');
+
+    // Ida approved by phone: record it for her.
+    await panel.getByRole('button', { name: /Record a decision for ida/ }).click();
+    let rec = owner.getByRole('dialog', { name: /Record a decision for ida/ });
+    await rec.getByLabel('Approved', { exact: true }).check();
+    await rec.getByLabel('How did they tell you?').fill('Phone call at 10:15');
+    await rec.getByRole('button', { name: 'Record decision' }).click();
+    await expect(stages.locator('li').nth(0)).toContainText('Finished: Approved');
+
+    // The client stage waits for the producer.
+    await panel.getByRole('button', { name: 'Start “Client”' }).click();
+    await expect(stages.locator('li').nth(1)).toContainText('In progress');
+    await expect
+      .poll(() => mailTo('nora@client.test')?.subject ?? '')
+      .toMatch(/asked you to review/);
+
+    await panel.getByRole('button', { name: /Record a decision for nora/ }).click();
+    rec = owner.getByRole('dialog', { name: /Record a decision for nora/ });
+    await rec.getByLabel('Approved', { exact: true }).check();
+    await rec.getByLabel('How did they tell you?').fill('Email on Tuesday');
+    await rec.getByRole('button', { name: 'Record decision' }).click();
+    await expect(panel).toContainText('Locked');
+    await expect(panel.locator('.decision-record')).toContainText(
+      /Recorded by .+ on behalf of nora.*: Email on Tuesday/,
+    );
+
+    // A certificate downloads as a PDF and can be checked against the live record.
+    const download = owner.waitForEvent('download');
+    await panel.getByRole('button', { name: 'Make certificate' }).click();
+    expect((await download).suggestedFilename()).toMatch(/^certificate-.+\.pdf$/);
+    await expect(panel.locator('.cert-list')).toContainText('All versions');
+    await expect(panel.locator('.cert-list').getByRole('link', { name: 'Check' })).toHaveAttribute(
+      'href',
+      /^\/verify\//,
+    );
+
+    // The timeline tells the story.
+    await panel.getByText('Activity', { exact: true }).click();
+    const activity = panel.locator('.activity-list');
+    await expect(activity).toContainText('recorded Approved for nora');
+    await expect(activity).toContainText('“Client” started');
+    await expect(activity).toContainText('locked it on approval');
+    await shot(owner, '31-review-stages-panel');
   });
 });

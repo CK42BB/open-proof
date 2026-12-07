@@ -55,6 +55,8 @@ export default defineConfig({
       [`${P}LOG_LEVEL`]: process.env.E2E_DEBUG ? 'info' : 'warn',
       NODE_ENV: 'test',
       SMTP_URL: 'outbox:',
+      // Every spec shares one client address; the general limit isn't what these tests check.
+      [`${P}RATE_LIMIT_PER_MINUTE`]: '6000',
     },
   },
 });

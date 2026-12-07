@@ -44,6 +44,9 @@ const ProductEnv = z.object({
   SOURCE_URL: z.string().default(product.sourceUrl),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   MAX_UPLOAD_MB: z.coerce.number().int().positive().default(5120),
+  /** General requests per minute per client address (sign-in and other sensitive routes keep
+   *  their own, stricter limits). */
+  RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(60).max(1_000_000).default(600),
   TRUST_PROXY: bool,
   /** Host names that may resolve to private addresses for outbound posts (e.g. a local Chat). */
   OUTBOUND_PRIVATE_HOSTS: list,
@@ -122,6 +125,7 @@ export interface Config {
   sourceUrl: string;
   logLevel: string;
   maxUploadMb: number;
+  rateLimitPerMinute: number;
   trustProxy: boolean;
   outboundPrivateHosts: string[];
   webPush: boolean;
@@ -274,6 +278,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     sourceUrl: pe.SOURCE_URL,
     logLevel: pe.LOG_LEVEL,
     maxUploadMb: pe.MAX_UPLOAD_MB,
+    rateLimitPerMinute: pe.RATE_LIMIT_PER_MINUTE,
     trustProxy: pe.TRUST_PROXY,
     outboundPrivateHosts: pe.OUTBOUND_PRIVATE_HOSTS.map((h) => h.toLowerCase()),
     webPush: pe.WEB_PUSH,

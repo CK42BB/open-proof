@@ -123,7 +123,7 @@ export async function buildApp(
   await app.register(websocket, { options: { maxPayload: 256 * 1024 } });
   await app.register(rateLimit, {
     global: true,
-    max: 600,
+    max: config.rateLimitPerMinute,
     timeWindow: '1 minute',
     // Some transports (injected test requests, unix sockets) have no client IP.
     keyGenerator: (req) => req.ip ?? req.socket?.remoteAddress ?? 'unknown',
