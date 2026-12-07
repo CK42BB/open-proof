@@ -50,6 +50,8 @@ class Session {
   patch = <T = any>(url: string, body: unknown = {}) =>
     this.req<T>('PATCH', url, body).then((r) => r.body);
   get = <T = any>(url: string) => this.req<T>('GET', url).then((r) => r.body);
+  put = <T = any>(url: string, body: unknown = {}) =>
+    this.req<T>('PUT', url, body).then((r) => r.body);
 
   /** Upload through the tus endpoint, like the browser does. */
   async upload(meta: Record<string, string | undefined>, bytes: Buffer) {
@@ -264,15 +266,35 @@ export async function seedDemo(built: BuiltApp, opts: { password: string }) {
   await reply('demo', placed(headline.id).id, 'Much better.');
   await S('ines').patch(`/threads/${placed(date.id).id}`, { status: 'resolved' });
 
-  // The poster is out for review: Ines (internal) and the client's marketing lead (a guest
-  // who decides). Ines has approved with changes; the client hasn't decided yet.
+  // Labels, and the studio's usual two-step approval saved as a template.
+  const printLabel = await S('demo').post<{ id: string }>('/labels', { name: 'Print', color: 2 });
+  const socialLabel = await S('demo').post<{ id: string }>('/labels', { name: 'Social', color: 6 });
+  await S('demo').post('/labels', { name: 'Needs legal', color: 1 });
+  for (const id of [posterV1.proofId, menu.proofId])
+    await S('demo').put(`/proofs/${id}/labels`, { labelIds: [printLabel.id] });
+  await S('demo').put(`/proofs/${square.proofId}/labels`, { labelIds: [socialLabel.id] });
+  const stages = [
+    { name: 'Studio', rule: 'any', reviewers: [{ userId: ids.ines }] },
+    {
+      name: 'Tidewell',
+      rule: 'decision_maker',
+      deadlineHours: 72,
+      lockOnApprove: true,
+      reviewers: [{ email: 'rosa@tidewell.example', name: 'Rosa Alvarez', role: 'decision_maker' }],
+    },
+  ];
+  await S('demo').post('/workflow-templates', {
+    name: 'Studio, then client',
+    description: 'A designer signs off first; then the client’s decision maker.',
+    projectId: null,
+    stages,
+  });
+
+  // The poster is out for review in two stages: Ines (studio) approved with changes, so it
+  // moved on to the client's marketing lead (a guest who decides), who hasn't decided yet.
   await S('demo').post(`/proofs/${posterV1.proofId}/review`, {
-    reviewers: [
-      { userId: ids.ines },
-      { email: 'rosa@tidewell.example', name: 'Rosa Alvarez', role: 'decision_maker' },
-    ],
-    rule: 'all',
-    dueAt: new Date(Date.now() + 3 * 86_400_000).toISOString(),
+    stages,
+    dueAt: new Date(Date.now() + 86_400_000).toISOString(),
     message: 'v2: heavier headline and a warmer cup. Please decide by Friday.',
   });
   const review = await S('ines').get<{ openThreadCount: number }>(
