@@ -35,6 +35,10 @@ THIRD_PARTY_LICENSES.md):
 - pako, MIT AND Zlib, Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn
   (zlib port: Jean-loup Gailly and Mark Adler).
 - base64-js, MIT, Copyright (c) 2014 Jameson Little.
+Backup and export archives (.tar.gz) use these packages, each under its own license:
+- tar-stream, streamx, fast-fifo and teex, MIT, Copyright (c) 2014-2020 Mathias Buus.
+- b4a, text-decoder, events-universal and bare-events, bare-fs, bare-buffer, bare-path,
+  bare-stream, bare-url (dependencies of streamx and tar-stream), Apache-2.0, Holepunch.
 OpenProof bundles no video or audio codecs (ADR 0008). An ffmpeg you add is a separate
 program under its own license.
 
