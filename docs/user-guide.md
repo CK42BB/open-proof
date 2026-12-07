@@ -102,7 +102,7 @@ The proof's status follows from the decisions: **In review**, **Changes required
 
 **New versions:** uploading a new version reopens the review on it, including after an approval, because an approval covers the version it was given on. Reviewers are asked again.
 
-**Decisions given by phone or email:** if a reviewer tells you their decision outside OpenProof, select the phone button next to their name in the **Review** panel and record it, saying how they told you. The record shows the decision as theirs, *recorded by* you, with your reason.
+**Decisions given by phone or email:** if a reviewer tells you their decision outside OpenProof, select the phone button next to their name in the **Review** panel and record it, saying how they told you. The record shows the decision as theirs, _recorded by_ you, with your reason.
 
 **Locked proofs** (approved and locked) can't take comments, versions or decisions. A stage can lock the proof when it approves it, and project managers can **Lock** an approved proof themselves. Project managers can unlock it with a reason. Both are kept in the audit log.
 

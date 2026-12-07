@@ -16,7 +16,6 @@ import {
   Send,
   Share2,
   SkipForward,
-  Unlock,
   UserPlus,
   X,
 } from 'lucide-react';
