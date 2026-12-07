@@ -14,7 +14,7 @@
   <a href="https://github.com/CK42BB/open-proof/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/CK42BB/open-proof/actions/workflows/ci.yml/badge.svg"></a>
 </p>
 
-> **Status: early preview (milestone M2).** Projects, uploads, the viewer, comments, versions, external reviewers, approvals with a decision record, notifications and compare work today. Video and audio arrive in M3. See the [build plan](docs/PLAN.md) and [status](docs/STATUS.md).
+> **Status: early preview (milestone M3).** Projects, uploads, the viewer, comments, versions, external reviewers, approvals with a decision record, notifications, compare, and frame-accurate video and audio review work today. Workflows, certificates and search arrive in M4. See the [build plan](docs/PLAN.md) and [status](docs/STATUS.md).
 
 ---
 
@@ -38,11 +38,12 @@ OpenProof is part of the Open Suite, a family of independent, self-hosted produc
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Projects**         | Projects per client or campaign, nested folders, members with manager, contributor or viewer roles, archive                                                                                                                                 |
 | **Uploads**          | Button, drag-and-drop or paste; resumable uploads that survive dropped connections; files checked by their contents; identical uploads flagged                                                                                              |
-| **Formats**          | JPEG, PNG, WebP, GIF, TIFF (multi-page), AVIF, SVG, PDF and .ai files saved with PDF compatibility. Video, audio and layered files arrive in M3                                                                                             |
+| **Formats**          | JPEG, PNG, WebP, GIF, TIFF (multi-page), AVIF, SVG, PDF, .ai with PDF compatibility, .psd/.psb, video (MP4, MOV, WebM) and audio (MP3, M4A, WAV, OGG, FLAC)                                                                                 |
 | **Viewer**           | Smooth zoom to 3,200% on 40-megapixel images (Deep Zoom tiles), vector PDF pages, page strip, minimap, neutral or checkerboard backgrounds, color and file information, focus mode                                                          |
 | **Comments**         | Pins, rectangles, ellipses, arrows, freehand and PDF text highlights; replies, edits with history, resolve and reopen; internal-only comments; live updates for everyone in the project                                                     |
 | **Review & approve** | Send for review to teammates or any email; guests review without an account; Approved / Approved with changes / Changes required, with a check before approving over open comments; an append-only decision record with each file's SHA-256 |
 | **Sharing**          | Share links for proofs and folders with comment, decide and download permissions, passwords and end dates, turned off instantly; guests never see internal comments                                                                         |
+| **Video & audio**    | Frame-accurate comments on frames and ranges, timecode (drop-frame), J/K/L, frame steps, loops, scrub thumbnails, waveforms; browsers decode, optional admin ffmpeg for other formats                                                       |
 | **Compare**          | Two versions side by side (zoom and pan together), as an overlay with opacity, or with a swipe divider                                                                                                                                      |
 | **Notifications**    | Bell, email (instant for review requests and mentions, digest for the rest, quiet hours), notifications on your devices, My reviews, OpenChat posts                                                                                         |
 | **Versions**         | Upload the next version from the viewer. Open comments follow it to the same spot, flagged when the page changed shape; keep, resolve or leave each one                                                                                     |

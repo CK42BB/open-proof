@@ -9,7 +9,7 @@ import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { RENDER_ERROR_CODES } from '@opensuite/proof-shared';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { makeImage, makePdf, SAMPLE_SVG } from '../../test/fixtures.js';
+import { makeImage, makePdf, makePsd, SAMPLE_SVG } from '../../test/fixtures.js';
 import {
   Client,
   invite,
@@ -130,6 +130,7 @@ beforeAll(async () => {
     ['seed.tif', await makeImage(160, 100, 'tiff')],
     ['seed.svg', Buffer.from(SAMPLE_SVG)],
     ['seed.pdf', makePdf(3)],
+    ['seed.psd', await makePsd({ w: 120, h: 80 })],
   );
 }, 60_000);
 
@@ -170,10 +171,11 @@ it(
       .execute();
     const outcomes: Record<string, number> = {};
     for (const v of versions) {
-      expect(['ready', 'failed'], v.original_name).toContain(v.render_status);
+      // Video and audio without ffmpeg wait for a browser to prepare them (ADR 0008).
+      expect(['ready', 'failed', 'needs_client'], v.original_name).toContain(v.render_status);
       if (v.render_status === 'failed')
         expect(RENDER_ERROR_CODES, v.original_name).toContain(v.render_error_code);
-      const key = v.render_status === 'ready' ? 'ready' : v.render_error_code!;
+      const key = v.render_status === 'failed' ? v.render_error_code! : v.render_status;
       outcomes[key] = (outcomes[key] ?? 0) + 1;
     }
     console.log(`fuzz: ${CASES} cases, ${versions.length} rendered:`, outcomes);

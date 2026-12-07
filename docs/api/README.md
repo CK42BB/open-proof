@@ -38,6 +38,18 @@ Unfinished uploads are removed after 24 hours.
 
 - `GET /versions/:id/source` downloads the original (always as an attachment, with `Range` support).
 - Preview, thumbnail, Deep Zoom and text-layer URLs come from `version.pages[]`. They're immutable and private; cache them.
+- `GET /versions/:id/play` streams a video or audio original inline with `Range` support. It needs view access only (playing isn't downloading).
+
+## Video and audio
+
+The server ships no media decoders (ADR 0008). A new video or audio version goes to `renderStatus: "needs_client"`, and a browser of anyone internal who can see it prepares the previews:
+
+1. `PUT /versions/:id/derivatives/:rev/:name` with the raw file as the body. `:rev` is a new ULID you choose; `:name` is `poster.webp|jpg`, `sprite-<n>.webp|jpg` or `peaks.json`. Plans (how many thumbnails, sheet sizes, waveform resolution) are in `@opensuite/proof-shared` `media.ts`.
+2. `POST /versions/:id/derivatives` `{ rev, media: { durationMs, hasVideo, hasAudio, width, height, fpsNum, fpsDen, frameCount?, dropFrame, startTimecode, vfr, videoCodec, audioCodec, rotation }, poster, imageFormat, spriteCount, peaks }` checks everything and makes the version ready. Or send `{ unplayable: { codec } }` when this browser can't decode the file.
+
+Then `version.media` describes the file (rational frame rate, frame count, start timecode, drop-frame) and `version.mediaAssets` holds the poster, scrub sheets, peaks and, with an admin's ffmpeg, a VP9/Opus WebM `proxy`.
+
+Comments take a time anchor: `POST /versions/:id/threads` with `frames: { start, end }` (video, integer frames, inclusive; `start = end` for one frame) or `ms: { start, end }` (audio and variable-frame-rate video). They come back on `thread.frames` / `thread.ms`.
 
 ## Review loop
 

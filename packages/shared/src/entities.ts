@@ -46,6 +46,8 @@ export interface UserPreferences {
   emailDelayMinutes: number;
   /** No push or email during these hours (in the user's timezone), PRD N-4. */
   quietHours: { enabled: boolean; start: string; end: string };
+  /** How video times are shown: SMPTE timecode, frame numbers or seconds (PRD V-4). */
+  timeDisplay: 'timecode' | 'frames' | 'seconds';
 }
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
@@ -54,6 +56,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   emailNotifications: true,
   emailDelayMinutes: 30,
   quietHours: { enabled: false, start: '19:00', end: '08:00' },
+  timeDisplay: 'timecode',
 };
 
 export interface Invite {
@@ -186,7 +189,11 @@ export type RenderErrorCode =
   | 'corrupt'
   | 'timeout'
   | 'crashed'
-  | 'internal';
+  | 'internal'
+  | 'psd_no_composite'
+  | 'codec_unsupported_in_browser'
+  | 'needs_ffmpeg'
+  | 'variable_frame_rate';
 export const RENDER_ERROR_CODES: readonly RenderErrorCode[] = [
   'unsupported_format',
   'ai_no_pdf_compat',
@@ -197,10 +204,69 @@ export const RENDER_ERROR_CODES: readonly RenderErrorCode[] = [
   'timeout',
   'crashed',
   'internal',
+  'psd_no_composite',
+  'codec_unsupported_in_browser',
+  'needs_ffmpeg',
+  'variable_frame_rate',
 ];
 
 /** How the viewer shows a version. */
-export type ViewerKind = 'image' | 'pdf' | 'none';
+export type ViewerKind = 'image' | 'pdf' | 'video' | 'audio' | 'none';
+
+/**
+ * What we know about a video or audio file (PRD F-6, F-7). Read in the uploader's browser
+ * (ADR 0008) or by an admin-supplied ffprobe. Frame rates are rational; never stored as floats.
+ */
+export interface MediaInfo {
+  durationMs: number;
+  hasVideo: boolean;
+  hasAudio: boolean;
+  /** Video only. */
+  fpsNum: number | null;
+  fpsDen: number | null;
+  frameCount: number | null;
+  /** The container flags drop-frame timecode (29.97 / 59.94 only). */
+  dropFrame: boolean;
+  /** Start timecode from the container's timecode track, e.g. 01:00:00;00. Display only. */
+  startTimecode: string | null;
+  /** Variable frame rate: frame numbers are approximate, comments anchor by time. */
+  vfr: boolean;
+  videoCodec: string | null;
+  audioCodec: string | null;
+  /** Display rotation from the container, in degrees clockwise. */
+  rotation: 0 | 90 | 180 | 270;
+  /** `client:<userId>` or `server`. */
+  producedBy: string;
+}
+
+/** One sheet of scrub thumbnails: `count` tiles, left to right, top to bottom. */
+export interface SpriteSheet {
+  url: string;
+  cols: number;
+  rows: number;
+  count: number;
+  tileW: number;
+  tileH: number;
+  /** Index of the sheet's first thumbnail among all of the version's thumbnails. */
+  first: number;
+}
+
+export interface MediaAssets {
+  poster: string | null;
+  sprites: SpriteSheet[];
+  /** Milliseconds between consecutive scrub thumbnails. */
+  spriteIntervalMs: number | null;
+  /** Waveform peaks JSON (`Peaks`). */
+  peaks: string | null;
+  /** VP9/Opus WebM made by an admin-supplied ffmpeg, when there is one. */
+  proxy: string | null;
+}
+
+/** Waveform peaks: per channel, interleaved min/max pairs scaled to −127…127. */
+export interface Peaks {
+  bucketsPerSecond: number;
+  channels: number[][];
+}
 
 export interface PageAssets {
   /** Page size in page units: oriented image pixels, or PDF points. */
@@ -238,6 +304,14 @@ export interface Version {
   dpi: number | null;
   bitDepth: number | null;
   pages: PageAssets[];
+  /** Video and audio only. */
+  media: MediaInfo | null;
+  mediaAssets: MediaAssets | null;
+  /**
+   * Video and audio: the original streamed inline for playback (Range requests). Viewing, not
+   * downloading: anyone who can see the proof can play it.
+   */
+  playUrl: string | null;
   /** URL of the original file (download; also pdf.js's source for vector rendering). */
   sourceUrl: string;
   createdAt: string;
@@ -294,6 +368,10 @@ export interface Thread {
   page: number;
   /** Null for a general comment with no position. */
   at: { x: number; y: number } | null;
+  /** Video: the frame or inclusive frame range the comment is about (PRD A-2). */
+  frames: { start: number; end: number } | null;
+  /** Audio (and variable-frame-rate video): the instant or range in milliseconds. */
+  ms: { start: number; end: number } | null;
   shape: Shape | null;
   color: number;
   visibility: ThreadVisibility;

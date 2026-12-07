@@ -2,12 +2,15 @@
 // Proofs and their immutable version stacks (PRD O-3, U-3, U-5). Versions are created only from
 // finished uploads (modules/uploads); rendering happens in the queue (modules/render).
 import type {
+  MediaAssets,
+  MediaInfo,
   PageAssets,
   Proof,
   ProofKind,
   RenderErrorCode,
   RenderStatus,
   Size,
+  SpriteSheet,
   Version,
   ViewerKind,
 } from '@opensuite/proof-shared';
@@ -22,7 +25,7 @@ import type {
 import { notFound } from '../../lib/errors.js';
 import { publishToProof } from '../../realtime/publish.js';
 import { projectFor, type ProjectContext } from '../projects/service.js';
-import { rendererFor, type Format } from '../render/sniff.js';
+import { AUDIO_FORMATS, rendererFor, type Format } from '../render/sniff.js';
 
 export const API = '/api/v1';
 
@@ -30,13 +33,47 @@ export const sourceKey = (proofId: string, n: number) => `proofs/${proofId}/v${n
 export const renditionPrefix = (proofId: string, n: number, rev: string) =>
   `proofs/${proofId}/v${n}/r/${rev}/`;
 
-export function viewerFor(format: string): ViewerKind {
+/** Audio or video: by the tracks found, else by the container's usual use. */
+const isAudio = (format: string, media: MediaInfo | null) =>
+  media ? !media.hasVideo : AUDIO_FORMATS.has(format as Format);
+
+export function viewerFor(format: string, media: MediaInfo | null = null): ViewerKind {
   const r = rendererFor(format as Format);
+  if (r === 'media') return isAudio(format, media) ? 'audio' : 'video';
   return r === 'pdf' ? 'pdf' : r ? 'image' : 'none';
 }
 
-export function kindFor(format: string): ProofKind {
+export function kindFor(format: string, media: MediaInfo | null = null): ProofKind {
+  const r = rendererFor(format as Format);
+  if (r === 'media') return isAudio(format, media) ? 'audio' : 'video';
+  if (r === 'psd') return 'design';
   return format === 'pdf' ? 'pdf' : 'image';
+}
+
+function mediaAssetsOf(row: ProofVersionsTable, renditions: RenditionsTable[]): MediaAssets | null {
+  const url = (r: RenditionsTable | undefined) => (r ? renditionUrl(row.id, r.storage_key) : null);
+  const sprites: SpriteSheet[] = [];
+  let interval: number | null = null;
+  for (const r of renditions.filter((x) => x.kind === 'sprite').sort((a, b) => a.page - b.page)) {
+    const m = json<Record<string, number>>(r.meta_json, {});
+    interval = m.intervalMs ?? interval;
+    sprites.push({
+      url: url(r)!,
+      cols: m.cols ?? 10,
+      rows: m.rows ?? 10,
+      count: m.count ?? 0,
+      tileW: m.tileW ?? 160,
+      tileH: m.tileH ?? 90,
+      first: m.first ?? 0,
+    });
+  }
+  return {
+    poster: url(renditions.find((r) => r.kind === 'poster')),
+    sprites,
+    spriteIntervalMs: interval,
+    peaks: url(renditions.find((r) => r.kind === 'peaks')),
+    proxy: url(renditions.find((r) => r.kind === 'proxy')),
+  };
 }
 
 const renditionUrl = (versionId: string, key: string) => {
@@ -52,11 +89,16 @@ export function toVersion(row: ProofVersionsTable, renditions: RenditionsTable[]
     const r = byKey.get(`${kind}:${page}`);
     return r ? renditionUrl(row.id, r.storage_key) : null;
   };
+  const media = json<MediaInfo | null>(row.media_json, null);
+  const viewer = viewerFor(row.format, media);
+  const timed = viewer === 'video' || viewer === 'audio';
+  const poster = timed ? renditions.find((r) => r.kind === 'poster') : undefined;
   const pages: PageAssets[] = sizes.map((s, page) => ({
     w: s.w,
     h: s.h,
-    preview: url('preview', page),
-    thumb: url('thumb', page),
+    // A video's page is its frame; the poster stands in for previews and thumbnails.
+    preview: url('preview', page) ?? (poster ? renditionUrl(row.id, poster.storage_key) : null),
+    thumb: url('thumb', page) ?? (poster ? renditionUrl(row.id, poster.storage_key) : null),
     tiles: url('tiles', page),
     text: url('text_layer', page),
   }));
@@ -78,7 +120,7 @@ export function toVersion(row: ProofVersionsTable, renditions: RenditionsTable[]
         }
       : null,
     renderWarnings: json(row.render_warnings, []),
-    viewer: viewerFor(row.format),
+    viewer,
     pageCount: row.page_count,
     width: row.width,
     height: row.height,
@@ -87,6 +129,9 @@ export function toVersion(row: ProofVersionsTable, renditions: RenditionsTable[]
     dpi: row.dpi,
     bitDepth: row.bit_depth,
     pages,
+    media,
+    mediaAssets: timed ? mediaAssetsOf(row, renditions) : null,
+    playUrl: timed ? `${API}/versions/${row.id}/play` : null,
     sourceUrl: `${API}/versions/${row.id}/source`,
     createdAt: row.created_at,
   };

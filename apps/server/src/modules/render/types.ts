@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Shared types for the render pipeline: the job a worker receives, what it sends back,
 // and typed, actionable errors (PRD §8.6, ADR 0007).
-import type { RenderErrorCode, Size } from '@opensuite/proof-shared';
+import type { MediaInfo, RenderErrorCode, Size } from '@opensuite/proof-shared';
 import type { Format, RendererKind } from './sniff.js';
 
 export interface Limits {
@@ -18,9 +18,20 @@ export interface WorkerJob {
   /** Empty directory the worker writes renditions into; the parent stores them. */
   outDir: string;
   limits: Limits;
+  /** Media jobs only, when an admin configured ffmpeg (ADR 0008). */
+  ffmpeg?: { ffmpeg: string; ffprobe: string; alwaysProxy: boolean };
 }
 
-export type OutKind = 'preview' | 'thumb' | 'tiles' | 'text_layer';
+export type OutKind =
+  | 'preview'
+  | 'thumb'
+  | 'tiles'
+  | 'text_layer'
+  // Media (M3). Paths sit under `m/`: m/poster.webp, m/sprite-<n>.webp, m/peaks.json, m/proxy.webm.
+  | 'poster'
+  | 'sprite'
+  | 'peaks'
+  | 'proxy';
 
 export interface OutFile {
   kind: OutKind;
@@ -30,6 +41,8 @@ export interface OutFile {
   mime: string;
   width?: number;
   height?: number;
+  /** Stored in the rendition's meta_json. Sprites: {cols, rows, count, tileW, tileH, first, intervalMs}. */
+  meta?: Record<string, unknown>;
 }
 
 export interface Warning {
@@ -47,6 +60,8 @@ export interface RenderMeta {
   bitDepth: number | null;
   pageSizes: Size[];
   warnings: Warning[];
+  /** Video and audio only. */
+  media?: MediaInfo | null;
 }
 
 export interface RenderOutput {

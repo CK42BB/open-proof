@@ -25,8 +25,24 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${PORT}`,
     trace: 'retain-on-failure',
-    ...devices['Desktop Chrome'],
   },
+  // Everything runs in Chromium. The M3 frame-accuracy test runs again in Firefox and WebKit
+  // against what the Chromium run created (PRD M3 exit criterion).
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    {
+      name: 'firefox',
+      use: { ...devices['Desktop Firefox'] },
+      testMatch: /media\.spec\.ts/,
+      dependencies: ['chromium'],
+    },
+    {
+      name: 'webkit',
+      use: { ...devices['Desktop Safari'] },
+      testMatch: /media\.spec\.ts/,
+      dependencies: ['chromium'],
+    },
+  ],
   webServer: {
     command: 'node ../apps/server/dist/index.js',
     url: `http://localhost:${PORT}/healthz`,

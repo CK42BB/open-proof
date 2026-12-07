@@ -62,7 +62,7 @@ export interface StageController {
 export interface StageProps {
   ref?: Ref<StageController>;
   assets: PageAssets;
-  kind: 'image' | 'pdf';
+  kind: 'image' | 'pdf' | 'video';
   pdfPage: PDFPageProxy | null;
   pageIndex: number;
   pageLabel: string;
@@ -78,9 +78,11 @@ export interface StageProps {
   onViewport: (vp: Viewport) => void;
   /** Rendered beside the draft's pin. */
   composer: ReactNode;
+  /** Video: the playing element, laid over the poster at page size and moved with the viewport. */
+  media?: HTMLMediaElement | null;
 }
 
-const unitZoom = (kind: 'image' | 'pdf') => (kind === 'pdf' ? 96 / 72 : 1);
+const unitZoom = (kind: 'image' | 'pdf' | 'video') => (kind === 'pdf' ? 96 / 72 : 1);
 
 export function Stage(props: StageProps) {
   const {
@@ -101,7 +103,17 @@ export function Stage(props: StageProps) {
     onDraft,
     onViewport,
     composer,
+    media,
   } = props;
+  const mediaSlot = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const slot = mediaSlot.current;
+    if (!slot || !media) return;
+    slot.appendChild(media);
+    return () => {
+      if (media.parentElement === slot) slot.removeChild(media);
+    };
+  }, [media]);
   const page: Size = useMemo(() => ({ w: assets.w, h: assets.h }), [assets.w, assets.h]);
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -421,6 +433,7 @@ export function Stage(props: StageProps) {
       data-page-h={page.h}
     >
       <canvas ref={canvas} className="stage-canvas" aria-hidden="true" />
+      {kind === 'video' && <div ref={mediaSlot} className="stage-media" aria-hidden="true" />}
       <span className="sr-only" role="status">
         {crosshair
           ? crosshair.first

@@ -77,7 +77,8 @@ export async function renderImage(
   } catch (err) {
     throw mapSharpError(err);
   }
-  const allowed = expected === 'raster' ? ['png'] : SHARP_FORMAT[expected];
+  // 'raster' is our own intermediate: a PNG from the SVG renderer or a libvips file from PSD.
+  const allowed = expected === 'raster' ? ['png', 'vips'] : SHARP_FORMAT[expected];
   if (!meta.format || !allowed?.includes(meta.format))
     throw new RenderError('corrupt', { reason: 'format mismatch' });
   if (!meta.width || !meta.height) throw new RenderError('corrupt', { reason: 'no dimensions' });

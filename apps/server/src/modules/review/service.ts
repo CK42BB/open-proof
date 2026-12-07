@@ -10,6 +10,7 @@ import {
   type PrincipalType,
   type CarryItem,
   type Comment,
+  type MediaInfo,
   type Shape,
   type Size,
   type Thread,
@@ -24,7 +25,7 @@ import type {
   ProofVersionsTable,
   ThreadsTable,
 } from '../../db/schema.js';
-import { badRequest, notFound } from '../../lib/errors.js';
+import { badRequest, HttpError, notFound } from '../../lib/errors.js';
 import { ulid } from '../../lib/ids.js';
 import { nowIso } from '../../lib/time.js';
 import type { Principal } from '../../lib/principal.js';
@@ -54,6 +55,12 @@ export function toThread(r: ThreadsTable, comments: CommentsTable[]): Thread {
     page: r.page,
     at: r.anchor_x === null || r.anchor_y === null ? null : { x: r.anchor_x, y: r.anchor_y },
     shape: json<Shape | null>(r.shape_json, null),
+    frames:
+      r.frame_start === null ? null : { start: r.frame_start, end: r.frame_end ?? r.frame_start },
+    ms:
+      r.time_start_ms === null
+        ? null
+        : { start: r.time_start_ms, end: r.time_end_ms ?? r.time_start_ms },
     color: r.color,
     visibility: r.visibility as ThreadVisibility,
     status: r.status as ThreadStatus,
@@ -180,9 +187,32 @@ export interface NewThread {
   page: number;
   at: { x: number; y: number } | null;
   shape: Shape | null;
+  frames?: { start: number; end: number } | null;
+  ms?: { start: number; end: number } | null;
   color: number;
   visibility: ThreadVisibility;
   body: string;
+}
+
+/** Check a comment's time anchor against the version (PRD A-2). */
+function checkTime(version: ProofVersionsTable, input: NewThread) {
+  const frames = input.frames ?? null;
+  const ms = input.ms ?? null;
+  if (!frames && !ms) return;
+  const media = json<MediaInfo | null>(version.media_json, null);
+  if (!media)
+    throw new HttpError(
+      409,
+      'not_ready',
+      'This file is still being prepared. Comment on a moment once it plays.',
+    );
+  if (frames) {
+    if (!media.hasVideo || !media.fpsNum) throw badRequest('Frame comments need a video');
+    if (media.frameCount && frames.end >= media.frameCount)
+      throw badRequest(`This video has ${media.frameCount} frames`);
+  }
+  if (ms && ms.end > media.durationMs + 1000)
+    throw badRequest('That moment is past the end of the file');
 }
 
 export async function createThread(
@@ -196,6 +226,7 @@ export async function createThread(
     throw badRequest(`This version has ${version.page_count} page(s)`);
   if (input.shape?.type === 'highlight' && version.format !== 'pdf')
     throw badRequest('Text highlights work on PDF pages only');
+  checkTime(version, input);
   // A shape always has a pin; a pin without a shape is a point comment; neither is general.
   const at = input.shape ? (input.at ?? pinFor(input.shape, { x: 0.5, y: 0.5 })) : input.at;
   const clamp = (n: number) => Math.min(1, Math.max(0, n));
@@ -209,10 +240,10 @@ export async function createThread(
       proof_id: version.proof_id,
       version_id: version.id,
       page: input.page,
-      frame_start: null,
-      frame_end: null,
-      time_start_ms: null,
-      time_end_ms: null,
+      frame_start: input.frames?.start ?? null,
+      frame_end: input.frames?.end ?? null,
+      time_start_ms: input.ms?.start ?? null,
+      time_end_ms: input.ms?.end ?? null,
       shape_json: input.shape && input.shape.type !== 'pin' ? JSON.stringify(input.shape) : null,
       anchor_x: at ? clamp(at.x) : null,
       anchor_y: at ? clamp(at.y) : null,
@@ -307,15 +338,50 @@ async function carryOne(
   to: ProofVersionsTable,
   fromSizes: Size[],
   toSizes: Size[],
+  fromVersion: ProofVersionsTable,
 ) {
   const page = Math.max(0, Math.min(from.page, Math.max(0, to.page_count - 1)));
-  const changed = from.anchor_x !== null && positionMayHaveChanged(from.page, fromSizes, toSizes);
+  let changed = from.anchor_x !== null && positionMayHaveChanged(from.page, fromSizes, toSizes);
+  // Time anchors: the same frame number means the same moment only if the frame rate and the
+  // length didn't change. Otherwise the comment is carried, clamped, and flagged.
+  let frames = { start: from.frame_start, end: from.frame_end };
+  let ms = {
+    start: from.time_start_ms,
+    end: from.time_start_ms === null ? null : from.time_end_ms,
+  };
+  if (from.frame_start !== null || from.time_start_ms !== null) {
+    const a = json<MediaInfo | null>(fromVersion.media_json, null);
+    const b = json<MediaInfo | null>(to.media_json, null);
+    if (
+      !a ||
+      !b ||
+      a.fpsNum !== b.fpsNum ||
+      a.fpsDen !== b.fpsDen ||
+      Math.abs(a.durationMs - b.durationMs) > 0.01 * a.durationMs
+    )
+      changed = true;
+    const lastFrame = b?.frameCount ? b.frameCount - 1 : null;
+    if (lastFrame !== null && frames.start !== null)
+      frames = {
+        start: Math.min(frames.start, lastFrame),
+        end: Math.min(frames.end ?? frames.start, lastFrame),
+      };
+    if (b && ms.start !== null)
+      ms = {
+        start: Math.min(ms.start, b.durationMs),
+        end: Math.min(ms.end ?? ms.start, b.durationMs),
+      };
+  }
   const now = nowIso();
   return insertPlacement(ctx, {
     ...from,
     id: ulid(),
     version_id: to.id,
     page,
+    frame_start: frames.start,
+    frame_end: frames.end,
+    time_start_ms: ms.start,
+    time_end_ms: ms.end,
     carried_from_id: from.id,
     ghost: 1,
     position_changed: changed ? 1 : 0,
@@ -361,7 +427,7 @@ export async function autoCarryForward(ctx: Ctx, versionId: string) {
   const toSizes = json<Size[]>(to.page_sizes_json, []);
   for (const t of open) {
     if (already.has(t.root_id)) continue;
-    const row = await carryOne(ctx, t, to, fromSizes, toSizes);
+    const row = await carryOne(ctx, t, to, fromSizes, toSizes, from);
     const thread = (await withComments(ctx, [row]))[0]!;
     await publishThread(ctx, proof, 'thread.created', thread);
   }
@@ -427,7 +493,7 @@ export async function applyCarry(
     if (item.action === 'carry') {
       if (!placed) {
         if (t.status !== 'open') await setStatus(ctx, t.root_id, 'open', userId);
-        const row = await carryOne(ctx, { ...t, status: 'open' }, to, fromSizes, toSizes);
+        const row = await carryOne(ctx, { ...t, status: 'open' }, to, fromSizes, toSizes, from);
         const thread = (await withComments(ctx, [row]))[0]!;
         await publishThread(ctx, proof, 'thread.created', thread);
       }

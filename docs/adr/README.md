@@ -11,3 +11,4 @@ Numbers are shared across the Open Suite so an ADR means the same thing in every
 | [0010](0010-external-reviewer-identity.md)       | External reviewer identity                   | Accepted |
 | [0011](0011-independent-product-repositories.md) | One independent repository per product       | Accepted |
 | [0012](0012-review-loop-policies.md)             | Review-loop policies not settled by the PRD  | Proposed |
+| [0013](0013-media-review-policies.md)            | Media review policies not settled by the PRD | Proposed |
