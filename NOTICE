@@ -35,10 +35,22 @@ THIRD_PARTY_LICENSES.md):
 - pako, MIT AND Zlib, Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn
   (zlib port: Jean-loup Gailly and Mark Adler).
 - base64-js, MIT, Copyright (c) 2014 Jameson Little.
+Approval certificates (PDF) use these packages, each under its own license:
+- pdf-lib and @pdf-lib/standard-fonts, MIT, Copyright (c) 2018-2019 Andrew Dillon
+  (font metrics forked from afm, Copyright 2015-2018 Christopher Brown).
+- @pdf-lib/upng, MIT, Copyright (c) 2017 Photopea.
+- pako (above) and tslib, 0BSD, Copyright (c) Microsoft Corporation.
+- Font metrics for the standard PDF fonts in @pdf-lib/standard-fonts are derived from
+  Adobe Core14 AFM files, Copyright (c) 1985-1997 Adobe Systems Incorporated, used and
+  redistributed under Adobe's AFM terms with copyright notices retained. Helvetica,
+  Times and Courier are trademarks of their respective owners; no font programs are embedded.
+
 Backup and export archives (.tar.gz) use these packages, each under its own license:
 - tar-stream, streamx, fast-fifo and teex, MIT, Copyright (c) 2014-2020 Mathias Buus.
 - b4a, text-decoder, events-universal and bare-events, bare-fs, bare-buffer, bare-path,
-  bare-stream, bare-url (dependencies of streamx and tar-stream), Apache-2.0, Holepunch.
+  bare-stream, bare-url (dependencies of streamx and tar-stream), Apache-2.0,
+  Copyright Holepunch Inc. bare-path's NOTICE: Copyright 2023 Holepunch Inc;
+  includes code from Node.js, Copyright Joyent, Inc. and other Node contributors (MIT).
 OpenProof bundles no video or audio codecs (ADR 0008). An ffmpeg you add is a separate
 program under its own license.
 

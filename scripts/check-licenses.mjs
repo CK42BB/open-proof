@@ -131,10 +131,15 @@ function listLicenses() {
 function readLicenseText(paths) {
   for (const dir of paths) {
     if (!dir || !existsSync(dir)) continue;
-    const file = readdirSync(dir).find((f) => /^(licen[cs]e|copying)(\.|$)/i.test(f));
+    const files = readdirSync(dir);
+    const file = files.find((f) => /^(licen[cs]e|copying)(\.|$)/i.test(f));
     if (file) {
       try {
-        return readFileSync(join(dir, file), 'utf8').trim();
+        let text = readFileSync(join(dir, file), 'utf8').trim();
+        // Apache-2.0 §4(d): a package's NOTICE file travels with its license.
+        const notice = files.find((f) => /^notice(\.|$)/i.test(f));
+        if (notice) text += `\n\n${readFileSync(join(dir, notice), 'utf8').trim()}`;
+        return text;
       } catch {
         /* ignore */
       }

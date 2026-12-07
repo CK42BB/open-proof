@@ -106,7 +106,7 @@ The proof's status follows from the decisions: **In review**, **Changes required
 
 **Locked proofs** (approved and locked) can't take comments, versions or decisions. A stage can lock the proof when it approves it, and project managers can **Lock** an approved proof themselves. Project managers can unlock it with a reason. Both are kept in the audit log.
 
-**Approval certificate:** **Review → Make certificate** downloads a PDF with every decision, the stages, each version's SHA-256 fingerprint and a thumbnail. Its footer has a link (**Check** in the panel) that shows the live record and says whether it still matches the certificate. Choose **Version N only** to cover just the current version.
+**Approval certificate:** **Review → Make certificate** downloads a PDF with every decision, the stages, each version's SHA-256 fingerprint and a thumbnail. Its footer has a link (**Check** in the panel) that shows the live record and says whether it still matches the certificate. Choose **Version N only** to cover just the current version. The certificate records decisions made in OpenProof; it is not an electronic signature.
 
 **Activity** at the bottom of the **Review** panel lists everything that happened to the proof: uploads, comments, stages, decisions, locks, share links, labels and reminders. Guests don't see it.
 
