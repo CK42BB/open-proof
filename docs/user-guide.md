@@ -80,6 +80,16 @@ Project managers can send any proof for review; contributors can send the proofs
 
 If your server can't send email, OpenProof shows a link for each guest to send yourself. People who open those links confirm their email with a code before they decide.
 
+### Stages
+
+Most reviews have one stage. For a multi-step approval (say **Internal**, then **Client**, then **Legal**), select **Add a stage** in the review sheet. Each stage has its own reviewers and its own rule; each person reviews in one stage. Later stages can have a deadline (hours after they start), and can start on their own when the stage before is approved, or wait until you select **Start** in the **Review** panel. Tick **Lock the proof once it's approved** on the last stage to stop changes after the final approval.
+
+The **Review** panel lists the stages with where each one stands. While a review runs, **Change stages** lets you change the running stage's reviewers, rule and deadline and the stages still to come; **Skip** passes over a stage.
+
+**Templates:** choose **Start from a template** to reuse a saved set of stages and reviewers, or open **More options → Save these stages as a template**. Project managers save templates for their project; admins can save them for everyone. A project (or the whole organization) can have a default template, applied to every new proof, and a template can start the review as soon as a file is uploaded. **More options** also sets what happens when a new version arrives: ask the current stage again (the default), start again from the first stage, or carry on.
+
+**Reminders:** reviewers who haven't decided get a reminder a day before the due date, on the day, and every two days after it; if a stage is three days late, the proof's owner and the project's managers hear about it. Admins can change this schedule.
+
 ## Decisions
 
 Reviewers see **Your decision on v3** under the artwork, with four choices: **Approved**, **Approved with changes**, **Changes required** and **Not relevant** (you're not the right person; you're left out of the count). Add a note if you like. You can change your decision while the review is open; the earlier one stays in the record, marked as replaced.
@@ -92,7 +102,13 @@ The proof's status follows from the decisions: **In review**, **Changes required
 
 **New versions:** uploading a new version reopens the review on it, including after an approval, because an approval covers the version it was given on. Reviewers are asked again.
 
-**Locked proofs** (approved and locked) can't take comments, versions or decisions. Project managers can unlock them with a reason, which is kept in the audit log.
+**Decisions given by phone or email:** if a reviewer tells you their decision outside OpenProof, select the phone button next to their name in the **Review** panel and record it, saying how they told you. The record shows the decision as theirs, *recorded by* you, with your reason.
+
+**Locked proofs** (approved and locked) can't take comments, versions or decisions. A stage can lock the proof when it approves it, and project managers can **Lock** an approved proof themselves. Project managers can unlock it with a reason. Both are kept in the audit log.
+
+**Approval certificate:** **Review → Make certificate** downloads a PDF with every decision, the stages, each version's SHA-256 fingerprint and a thumbnail. Its footer has a link (**Check** in the panel) that shows the live record and says whether it still matches the certificate. Choose **Version N only** to cover just the current version.
+
+**Activity** at the bottom of the **Review** panel lists everything that happened to the proof: uploads, comments, stages, decisions, locks, share links, labels and reminders. Guests don't see it.
 
 ## Share links
 

@@ -60,6 +60,19 @@ Comments take a time anchor: `POST /versions/:id/threads` with `frames: { start,
 - `POST /share-links`, `PATCH /share-links/:id` (`{ revoked: true }` turns a link off), `GET /share-links/:id/events`.
 - `GET /me/reviews`, `GET /notifications`, `POST /notifications/read`, `PUT /proofs/:id/follow`, `POST /push/subscribe`.
 
+## Workflows and compliance (M4)
+
+- **Stages:** `POST /proofs/:id/review` also takes `stages: [{ id?, name, rule, quorumN?, deadlineHours?, autoStart, lockOnApprove, reminders?, reviewers }]` and `onNewVersion` (`restart_stage` | `restart_all` | `continue`). `PUT /proofs/:id/workflow` changes stages without starting (stages that have started must come first, in order, with their `id`). `POST /proofs/:id/stages/:stageId/start` starts a waiting stage; `POST /proofs/:id/stages/:stageId/skip` skips one. `GET /proofs/:id/review` returns `stages` and each participant's `stagePosition`.
+- **Templates:** `GET|POST /workflow-templates` (`projectId: null` is an org template, for admins), `GET|PATCH|DELETE /workflow-templates/:id`, `POST /proofs/:id/workflow/apply { templateId }`. Defaults: `PATCH /projects/:id { defaultTemplateId }`, `PATCH /admin/settings { defaultTemplateId }`.
+- **Decisions on someone's behalf:** `POST /proofs/:id/decisions/on-behalf { principalType, principalId, versionId, decision, note?, reason, confirmOpenComments? }`. Records carry `recordedBy`, `onBehalfReason` and `imported`.
+- **Locks:** `POST /proofs/:id/lock { reason? }` (approved proofs, project managers), `POST /proofs/:id/unlock { reason }`.
+- **Certificates:** `POST /proofs/:id/certificates { versionId? }` returns the record (`CertificateRecord`); `GET /proofs/:id/certificates`; `GET /certificates/:id` (live record and `matches`); `GET /certificates/:id/pdf`.
+- **Activity:** `GET /proofs/:id/activity?before=&limit=` (internal people).
+- **Search:** `GET /search?q=&projectId=&limit=` returns `{ items: SearchHit[] }`: proofs, comments and PDF pages (`page` is 0-based) with a snippet and the matched ranges.
+- **Labels:** `GET|POST /labels`, `PATCH|DELETE /labels/:id` (admins), `PUT /proofs/:id/labels { labelIds }`; proofs carry `labels`.
+- **Retention and reminders** are org settings (`PATCH /admin/settings`: `reminders`, `archiveAfterDays`, `purgeRenditionsAfterDays`, `deleteArchivedAfterDays`, `ipRetentionDays`); `PATCH /projects/:id { legalHold }` (org admins).
+- **Metrics:** with `OPROOF_METRICS=true`, `GET /metrics` (outside `/api/v1`) serves Prometheus text; send `Authorization: Bearer <OPROOF_METRICS_TOKEN>` when a token is set.
+
 ### Guests
 
 Routes that guests can call are marked `x-guests: true` in the OpenAPI document. Guests authenticate with a guest session cookie from `POST /guest/redeem { code }` (the code from `/r/<proofId>#k=<code>`) or `POST /share/open { token, password? }`. `GET /guest/me` says who the session is and which proofs it can open; `POST /guest/identify` and `POST /guest/verify` confirm an email with a 6-digit code. Everything else answers `401` to guests, and anything outside their scope is `404`.
