@@ -62,6 +62,7 @@ import { STATUS } from '../components/StatusChip';
 import { GuestCoach } from './GuestCoach';
 import { GuestIdentity } from './GuestIdentity';
 import { IdentifySheet } from './IdentifySheet';
+import { globalShortcutRows } from '../components/GlobalShortcuts';
 import { ReviewPanel } from './ReviewPanel';
 import { ensureDerived } from '../lib/media/derive';
 import { MediaViewer } from './media/MediaViewer';
@@ -1085,6 +1086,7 @@ function ShortcutsModal({
         ];
   const rows: Row[] = [
     ['?', t('Show this list')],
+    ...globalShortcutRows(),
     ...mediaRows,
     ...artworkRows,
     ...(media === 'audio' ? ([[t('Ctrl/⌘ + scroll'), t('Zoom the waveform')]] as Row[]) : []),
