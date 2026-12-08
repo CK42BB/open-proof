@@ -48,7 +48,7 @@ function fake(
   const transport: Transport = async (url, init) => {
     log.push({ url, headers: init.headers });
     const u = new URL(url);
-    if (u.hostname.endsWith('amazonaws.com') || u.hostname === 'assets.frame.io') {
+    if (u.hostname.endsWith('.amazonaws.com') || u.hostname === 'assets.frame.io') {
       const f = files[u.pathname.slice(1)];
       return f ? respond(200, f) : respond(404, 'missing');
     }
@@ -460,7 +460,7 @@ describe('Ziflow import (recorded fixtures)', () => {
       /Carol Cedar <carol@harrow.test>.*no account here/,
     );
     // Fresh download links were asked for just before each download; no key went to the file host.
-    const downloads = f.log.filter((l) => l.url.includes('amazonaws.com'));
+    const downloads = f.log.filter((l) => new URL(l.url).hostname.endsWith('.amazonaws.com'));
     expect(downloads.map((d) => new URL(d.url).searchParams.get('X-Amz-Signature'))).toEqual([
       'fresh',
       'fresh',
