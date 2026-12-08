@@ -70,7 +70,11 @@ async function thread(versionId: string, body: string, visibility: 'everyone' | 
 }
 
 beforeAll(async () => {
-  srv = await startTestServer({ RENDER_CONCURRENCY: '2' }, { SMTP_URL: 'outbox:' });
+  srv = await startTestServer(
+    // The crawl sends thousands of requests per guest; the general limit isn't under test here.
+    { RENDER_CONCURRENCY: '2', RATE_LIMIT_PER_MINUTE: '100000' },
+    { SMTP_URL: 'outbox:' },
+  );
   owner = await setupOrg(srv);
   ana = await invite(owner, srv, 'ana');
   hidden = await invite(owner, srv, 'hal');

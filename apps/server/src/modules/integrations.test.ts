@@ -350,3 +350,80 @@ describe('outgoing webhooks', () => {
     await owner.del(`/webhooks/${r.body.id}`);
   });
 });
+
+describe('Chat slash command', () => {
+  const SECRET = 'chat-slash-secret-0123456789';
+  const chat = () => new Client(srv);
+  function call(payload: Record<string, unknown>, opts: { secret?: string; ts?: number } = {}) {
+    const ts = String(opts.ts ?? Math.floor(Date.now() / 1000));
+    const body = JSON.stringify(payload);
+    return chat().req('POST', '/integrations/chat/command', payload, {
+      [product.timestampHeader.toLowerCase()]: ts,
+      // OpenChat's prefix; the suite's `v1=` works too.
+      [product.signatureHeader.toLowerCase()]: `sha256=${hmacSha256(opts.secret ?? SECRET, `${ts}.${body}`)}`,
+    });
+  }
+  const as = (text: string, user = 'chat-u1') => ({
+    command: 'proof',
+    text,
+    user_id: user,
+    user_name: 'olive',
+    channel_id: 'c1',
+    channel_name: 'design',
+    thread_root_id: null,
+  });
+
+  it('refuses calls until an admin saves the secret, then checks every signature', async () => {
+    expect((await call(as('help'))).status).toBe(401);
+    expect((await ana.client.put('/integrations/chat', { slashSecret: SECRET })).status).toBe(403);
+    expect((await owner.put('/integrations/chat', { slashSecret: SECRET })).status).toBe(204);
+    const info = (await owner.get('/integrations/chat')).body;
+    expect(info).toMatchObject({ configured: true, linkedPeople: 0 });
+    expect(info.commandUrl).toMatch(/\/api\/v1\/integrations\/chat\/command$/);
+    expect((await call(as('help'), { secret: 'wrong-secret-0123456789' })).status).toBe(401);
+    expect((await call(as('help'), { ts: Math.floor(Date.now() / 1000) - 600 })).status).toBe(401);
+    const help = await call(as('help'));
+    expect(help.status).toBe(200);
+    expect(help.body).toMatchObject({ response_type: 'ephemeral' });
+    expect(help.body.text).toContain('/proof inbox');
+  });
+
+  it('asks an unknown chat user to link, once, through a signed link', async () => {
+    const r = await call(as('inbox'));
+    const code = /#c=([\w.-]+)/.exec(r.body.text)?.[1];
+    expect(code).toBeTruthy();
+    expect((await owner.get(`/integrations/chat/link?code=${code}`)).body.chatUserName).toBe(
+      'olive',
+    );
+    expect((await owner.post('/integrations/chat/link', { code: code + 'x' })).status).toBe(400);
+    expect((await owner.post('/integrations/chat/link', { code })).body.chatUserName).toBe('olive');
+    expect((await owner.get('/integrations/chat')).body.linkedPeople).toBe(1);
+  });
+
+  it('lists the inbox and answers approve with a confirmation link only', async () => {
+    const up = await tusUpload(
+      ana.client,
+      { filename: 'chat.png', projectId },
+      await makeImage(64, 48),
+    );
+    await renders(srv);
+    const proofId = up.status!.proofId;
+    const me = (await owner.get('/me')).body;
+    const meId = me.id ?? me.me?.id ?? me.user?.id;
+    const sent = await ana.client.post(`/proofs/${proofId}/review`, {
+      stages: [{ name: 'Sign-off', rule: 'any', reviewers: [{ userId: meId }] }],
+    });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    const inbox = await call(as('inbox'));
+    expect(inbox.body.text).toContain('chat');
+    expect(inbox.body.text).toContain(`/proofs/${proofId}`);
+    const before = (await owner.get(`/proofs/${proofId}/decisions`)).body.items.length;
+    const ap = await call(as(`approve ${srv.ctx.config.publicUrl}/proofs/${proofId}`));
+    expect(ap.body.text).toContain(`/proofs/${proofId}?panel=review&decide=approved`);
+    expect((await owner.get(`/proofs/${proofId}/decisions`)).body.items.length).toBe(before);
+    const missing = await call(as('approve 01HZZZZZZZZZZZZZZZZZZZZZZZ'));
+    expect(missing.body.text).toContain('can’t find');
+    // Another chat user is not the linked person.
+    expect((await call(as('inbox', 'chat-u2'))).body.text).toContain('connect your chat account');
+  });
+});

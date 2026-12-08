@@ -473,6 +473,7 @@ export const ChatCommandPayload = z.object({
   channel_name: z.string().max(120).optional(),
   thread_root_id: z.string().max(64).nullable().optional(),
 });
+export type ChatCommandPayload = z.output<typeof ChatCommandPayload>;
 export const LinkChatInput = z.object({ code: z.string().min(16).max(400) });
 
 // ----- Import (PRD §6.13, §9) -----
