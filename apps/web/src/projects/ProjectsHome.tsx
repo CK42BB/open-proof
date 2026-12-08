@@ -84,9 +84,17 @@ export function ProjectsHome() {
           title={t('Start your first project')}
           action={
             canCreate ? (
-              <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
-                {t('New project')}
-              </button>
+              <div className="stack-tight center">
+                <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
+                  {t('New project')}
+                </button>
+                {isAdmin(me) && (
+                  // PRD B-6: existing work can come in from an export or another review service.
+                  <Link to="/admin/import" className="link-btn">
+                    {t('Or import your existing projects')}
+                  </Link>
+                )}
+              </div>
             ) : undefined
           }
         >

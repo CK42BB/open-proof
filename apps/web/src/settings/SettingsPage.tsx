@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Your account: profile, appearance, notifications, password, two-factor sign-in, sessions.
+// Your account: profile, appearance, notifications, password, two-factor sign-in, sessions,
+// API tokens.
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Monitor } from 'lucide-react';
 import type { Me, Session, UserPreferences } from '@opensuite/proof-shared';
@@ -11,6 +12,7 @@ import { toast, toastError, useStore } from '../lib/store';
 import { Field, Spinner, Switch, useTitle } from '../components/ui';
 import { disablePush, enablePush, pushState, type PushState } from '../lib/push';
 import { TwoFactorSetup } from './TwoFactorSetup';
+import { ApiTokens } from './ApiTokens';
 
 export function SettingsPage() {
   useTitle(t('Your account'));
@@ -24,6 +26,7 @@ export function SettingsPage() {
       <Notifications />
       <Security />
       <Sessions />
+      <ApiTokens />
     </div>
   );
 }

@@ -59,7 +59,10 @@ export function DecisionBar({
   meKey,
   onNeedsVerification,
   onReviewOpen,
+  suggested,
 }: {
+  /** From a link (the Chat `/proof approve` reply): which decision to offer first. Never sent by itself. */
+  suggested?: Decision | null;
   review: ReviewState;
   version: Version;
   meKey: string;
@@ -79,6 +82,10 @@ export function DecisionBar({
   const [focusTo, setFocusTo] = useState<'decided' | 'buttons' | null>(null);
   const decidedRef = useRef<HTMLElement>(null);
   const buttonsRef = useRef<HTMLDivElement>(null);
+  const offer = suggested && !mine && !review.me.blocker ? suggested : null;
+  useEffect(() => {
+    if (offer) buttonsRef.current?.querySelector<HTMLButtonElement>(`.d-${offer}`)?.focus();
+  }, [offer]);
   useEffect(() => {
     if (focusTo === 'decided') decidedRef.current?.focus();
     if (focusTo === 'buttons') buttonsRef.current?.querySelector('button')?.focus();
@@ -179,6 +186,13 @@ export function DecisionBar({
         </div>
       ) : (
         <>
+          {offer && (
+            <p className="small" id="decision-offer">
+              {t('Confirm your decision: {decision}. Nothing is recorded until you choose.', {
+                decision: DECISION_LABELS[offer](),
+              })}
+            </p>
+          )}
           <div
             ref={buttonsRef}
             className="decision-buttons"
@@ -191,7 +205,8 @@ export function DecisionBar({
                 <button
                   key={d}
                   type="button"
-                  className={`btn decision-btn d-${d}`}
+                  className={`btn decision-btn d-${d}${offer === d ? ' btn-primary' : ''}`}
+                  aria-describedby={offer === d ? 'decision-offer' : undefined}
                   disabled={busy}
                   onClick={() => void send(d)}
                 >

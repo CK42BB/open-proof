@@ -28,6 +28,9 @@ import {
 /** Leave this much disk free when accepting an archive. */
 const DISK_MARGIN = 1024 * 1024 * 1024;
 
+/** The review services we import from, by id, with their display names (nominative use). */
+export const VENDOR_SOURCES: Record<string, string> = { ziflow: 'Ziflow', frameio: 'Frame.io' };
+
 const ArchiveQuery = z.object({ name: z.string().trim().min(1).max(200).optional() });
 
 async function found(ctx: Ctx, id: string) {
@@ -117,6 +120,10 @@ export function importRoutes(app: FastifyInstance, ctx: Ctx) {
     body: StartVendorImportInput,
     rateLimit: { max: 10, timeWindow: '1 minute' },
     handler: async ({ user, body, ip, reply }) => {
+      if (!(body.source in VENDOR_SOURCES))
+        throw badRequest(
+          `Unknown source. Choose one of: ${Object.keys(VENDOR_SOURCES).join(', ')}.`,
+        );
       const credential =
         body.source === 'frameio'
           ? JSON.stringify({
@@ -128,7 +135,7 @@ export function importRoutes(app: FastifyInstance, ctx: Ctx) {
           : body.credential;
       const row = await createImport(ctx, {
         source: body.source,
-        name: body.name ?? (body.source === 'ziflow' ? 'Ziflow' : 'Frame.io'),
+        name: body.name ?? VENDOR_SOURCES[body.source]!,
         createdBy: user.id,
         credential,
       });
@@ -144,6 +151,15 @@ export function importRoutes(app: FastifyInstance, ctx: Ctx) {
       reply.code(201);
       return toRun(row);
     },
+  });
+
+  route(app, ctx, {
+    method: 'GET',
+    url: '/imports/sources',
+    summary: 'The review services this server can import from (besides a .zip archive)',
+    tags: ['import'],
+    auth: 'admin',
+    handler: () => Object.entries(VENDOR_SOURCES).map(([id, name]) => ({ id, name })),
   });
 
   route(app, ctx, {

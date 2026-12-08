@@ -478,9 +478,13 @@ export const LinkChatInput = z.object({ code: z.string().min(16).max(400) });
 
 // ----- Import (PRD §6.13, §9) -----
 
-export const IMPORT_SOURCES = ['archive', 'ziflow', 'frameio'] as const;
-export type ImportSource = (typeof IMPORT_SOURCES)[number];
-export const importSource = z.enum(IMPORT_SOURCES);
+/**
+ * `archive`, or a service id the server's import module knows (GET /imports/sources). The
+ * services are listed there, not here, so third-party names stay in the import module (brand
+ * corpus §6, nominative allowlist).
+ */
+export type ImportSource = string;
+export const importSource = z.string().regex(/^[a-z0-9]{2,20}$/, 'Unknown source');
 
 /** Version grouping patterns for archive import; each needs a name group and a number group. */
 export const DEFAULT_VERSION_PATTERNS = [
@@ -490,11 +494,11 @@ export const DEFAULT_VERSION_PATTERNS = [
 ] as const;
 
 export const StartVendorImportInput = z.object({
-  source: z.enum(['ziflow', 'frameio']),
+  source: importSource,
   name: z.string().trim().min(1).max(120).optional(),
-  /** Ziflow: the API key. Frame.io: an access token from the customer's own OAuth credential. */
+  /** The service's API key, or an access token from the customer's own OAuth credential. */
   credential: z.string().trim().min(8, 'Paste the key').max(4000),
-  /** Frame.io: refresh token and client id/secret, so long imports can renew access. */
+  /** OAuth services: refresh token and client id/secret, so long imports can renew access. */
   refreshToken: z.string().trim().max(4000).optional(),
   clientId: z.string().trim().max(200).optional(),
   clientSecret: z.string().trim().max(400).optional(),
