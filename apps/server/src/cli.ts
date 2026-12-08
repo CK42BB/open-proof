@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: AGPL-3.0-only
 // Administration CLI (suite CLI family, SUITE-PLAN §6). Run `<cli> help` for usage.
-// Shape ported from Chat apps/server/src/cli.ts @ 6faa2f5. backup/restore/export land in M4.
+// Shape ported from Chat apps/server/src/cli.ts @ 6faa2f5. Proof adds render, seed-demo and,
+// in M4, backup/restore (whole instance, modules/ops/backup.ts) and export/import (projects,
+// portable, modules/ops/export.ts).
 import { accessSync, constants, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -13,12 +15,16 @@ import {
   VERSION,
 } from '@opensuite/proof-shared';
 import { envKey, loadConfig, type Config } from './config.js';
+import { sql } from 'kysely';
 import { migrate, MIGRATIONS, openDatabase } from './db/index.js';
 import { hashPassword, randomToken } from './lib/crypto.js';
 import { nowIso } from './lib/time.js';
 import { ulid } from './lib/ids.js';
 import { makePdf } from './lib/pdf-writer.js';
 import { runIsolated } from './modules/render/runner.js';
+import { createStorage } from './modules/files/storage.js';
+import { clockCheck, contentOriginCheck, ffmpegCheck, type Check } from './lib/doctor.js';
+import type { OpsEnv } from './modules/ops/backup.js';
 
 const HELP = `${product.name} ${VERSION} — administration CLI
 
@@ -33,6 +39,13 @@ Commands:
   doctor                           Check configuration, storage, database, renderers and optional services
   render --rebuild [--version ID]  Prepare previews again for every version (or one); renditions are a cache
   seed-demo [--password P]         Fill an EMPTY instance with a fictional agency and its clients to explore
+  backup --out FILE [--no-renditions]
+                                   Write the whole instance (database and files) to one .tar.gz;
+                                   previews are left out with --no-renditions and prepared again
+  restore FILE [--force]           Restore a backup into an EMPTY instance (--force erases this one first)
+  export --out FILE [--project ID]...
+                                   Export projects with originals and review history (no secrets)
+  import FILE                      Import an export; unknown people become deactivated accounts
   --version                        Print the version
 `;
 
@@ -71,7 +84,18 @@ async function withDb<T>(fn: (h: Awaited<ReturnType<typeof openDatabase>>) => Pr
   }
 }
 
-type Check = { name: string; ok: boolean | 'warn'; detail: string };
+async function withOps<T>(fn: (env: OpsEnv) => Promise<T>, opts: { migrate?: boolean } = {}) {
+  const config = quietConfig();
+  const handle = await openDatabase(config);
+  try {
+    if (opts.migrate !== false) await migrate(handle);
+    return await fn({ config, handle, storage: createStorage(config) });
+  } finally {
+    await handle.close();
+  }
+}
+
+const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
 
 async function doctor(): Promise<Check[]> {
   const checks: Check[] = [];
@@ -158,18 +182,25 @@ async function doctor(): Promise<Check[]> {
       rmSync(dir, { recursive: true, force: true });
     }
   }
-  checks.push({
-    name: 'Content origin',
-    ok: config.contentUrl ? true : 'warn',
-    detail: config.contentUrl
-      ? `${config.contentUrl} (separate from the app origin)`
-      : `not set; HTML5 banner review stays off until ${envKey('CONTENT_URL')} is configured`,
-  });
-  checks.push({
-    name: 'Email (SMTP)',
-    ok: config.smtp ? true : 'warn',
-    detail: config.smtp ? 'configured' : 'not set; reviewers won’t get email invitations',
-  });
+  checks.push(await storageCheck(config));
+  checks.push(contentOriginCheck(config));
+  checks.push(await smtpCheck(config));
+  if (config.ffmpeg) checks.push(await ffmpegCheck(config.ffmpeg.ffmpeg));
+  // Clock skew: compared with services the admin configured (no other outbound calls).
+  const clocks: Array<{ source: string; at: number }> = [];
+  if (config.database.kind === 'postgres') {
+    try {
+      const handle = await openDatabase(config);
+      try {
+        const r = await sql<{ now: Date | string }>`SELECT now() AS now`.execute(handle.db);
+        clocks.push({ source: 'PostgreSQL', at: new Date(r.rows[0]!.now).getTime() });
+      } finally {
+        await handle.close();
+      }
+    } catch {
+      /* reported by the database check */
+    }
+  }
   if (config.oidc) {
     try {
       const res = await fetch(`${config.oidc.issuer}/.well-known/openid-configuration`, {
@@ -180,11 +211,66 @@ async function doctor(): Promise<Check[]> {
         ok: res.ok,
         detail: res.ok ? config.oidc.issuer : `discovery returned HTTP ${res.status}`,
       });
+      const date = res.headers.get('date');
+      if (date) clocks.push({ source: 'the sign-on provider', at: Date.parse(date) });
     } catch (err) {
       checks.push({ name: 'Single sign-on', ok: false, detail: (err as Error).message });
     }
   }
+  checks.push(clockCheck(clocks));
   return checks;
+}
+
+async function storageCheck(config: Config): Promise<Check> {
+  const storage = createStorage(config);
+  const key = `.doctor/${randomToken(8)}`;
+  try {
+    const { Readable } = await import('node:stream');
+    await storage.put(key, Readable.from(Buffer.from('ok')), 2, 'text/plain');
+    const st = await storage.stat(key);
+    await storage.delete(key);
+    if (st?.size !== 2) throw new Error('wrote a test file but could not read it back');
+    return {
+      name: 'File storage',
+      ok: true,
+      detail: storage.kind === 's3' ? `S3 bucket ${config.s3!.bucket}` : config.filesDir,
+    };
+  } catch (err) {
+    return { name: 'File storage', ok: false, detail: (err as Error).message };
+  }
+}
+
+async function smtpCheck(config: Config): Promise<Check> {
+  if (!config.smtp)
+    return {
+      name: 'Email (SMTP)',
+      ok: 'warn',
+      detail: 'not set; reviewers won’t get email invitations or reminders',
+    };
+  if (config.smtp.url.startsWith('outbox:'))
+    return {
+      name: 'Email (SMTP)',
+      ok: 'warn',
+      detail: 'writing mail to a file (development only)',
+    };
+  try {
+    const nodemailer = (await import('nodemailer')).default;
+    const t = nodemailer.createTransport(config.smtp.url);
+    await Promise.race([
+      t.verify(),
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('timed out after 15 s')), 15_000),
+      ),
+    ]);
+    t.close();
+    return {
+      name: 'Email (SMTP)',
+      ok: true,
+      detail: `server accepted a connection; from ${config.smtp.from}`,
+    };
+  } catch (err) {
+    return { name: 'Email (SMTP)', ok: false, detail: (err as Error).message };
+  }
 }
 
 async function main() {
@@ -197,9 +283,14 @@ async function main() {
       password: { type: 'string' },
       rebuild: { type: 'boolean' },
       version: { type: 'string' },
+      out: { type: 'string' },
+      'no-renditions': { type: 'boolean' },
+      force: { type: 'boolean' },
+      project: { type: 'string', multiple: true },
     },
     allowPositionals: true,
   });
+  const positionals = rest.filter((a) => !a.startsWith('-'));
 
   switch (cmd) {
     case undefined:
@@ -353,6 +444,102 @@ async function main() {
         await built.stop();
       }
       break;
+    }
+    case 'backup': {
+      if (!values.out) fail(`Use "${product.cliName} backup --out FILE [--no-renditions]".`);
+      const { backup } = await import('./modules/ops/backup.js');
+      const out = path.resolve(values.out);
+      await withOps(async (env) => {
+        const r = await backup(env, out, { renditions: !values['no-renditions'] });
+        const rows = Object.values(r.manifest.tables).reduce((a, b) => a + b, 0);
+        console.log(`Backup written to ${out}`);
+        console.log(
+          `  ${Object.keys(r.manifest.tables).length} tables, ${rows} rows, ${r.manifest.files.count} files (${mb(r.manifest.files.bytes)})${r.manifest.renditions ? '' : ', previews left out'}`,
+        );
+        console.log(`  ${env.handle.dialect}, schema ${r.manifest.migrations.at(-1) ?? 'empty'}`);
+        for (const w of r.warnings) console.log(`Warning: ${w}`);
+        if (r.manifest.secret === 'included')
+          console.log(
+            `\nWarning: this backup contains the instance secret (secret.key), which decrypts share links\nand Chat webhook URLs. Store it as carefully as the server itself.`,
+          );
+        else
+          console.log(
+            `\nReminder: ${envKey('SECRET')} comes from the environment and isn't in the backup. Keep that\nvalue with the backup; a restore needs it for share links and Chat webhook URLs.`,
+          );
+      });
+      return;
+    }
+    case 'restore': {
+      const file = positionals[0];
+      if (!file) fail(`Use "${product.cliName} restore FILE [--force]".`);
+      const { restore, RestoreRefused } = await import('./modules/ops/backup.js');
+      await withOps(
+        async (env) => {
+          try {
+            console.log('Checking the backup…');
+            const r = await restore(env, path.resolve(file), { force: values.force });
+            const rows = Object.values(r.tables).reduce((a, b) => a + b, 0);
+            console.log(
+              `Restored ${rows} rows in ${Object.keys(r.tables).length} tables and ${r.files} files from a ${r.manifest.dialect} backup made ${r.manifest.createdAt} (${product.name} ${r.manifest.appVersion}).`,
+            );
+            if (r.migratedAfter.length)
+              console.log(`Upgraded the database afterwards: ${r.migratedAfter.join(', ')}`);
+            if (r.requeued)
+              console.log(
+                `The backup has no previews: ${r.requeued} version(s) are queued and are prepared when the server starts (or run "${product.cliName} render --rebuild" now).`,
+              );
+            for (const w of r.warnings) console.log(`Warning: ${w}`);
+          } catch (err) {
+            if (err instanceof RestoreRefused) fail(err.message);
+            throw err;
+          }
+        },
+        { migrate: false },
+      );
+      return;
+    }
+    case 'export': {
+      if (!values.out) fail(`Use "${product.cliName} export --out FILE [--project ID]...".`);
+      const { exportData } = await import('./modules/ops/export.js');
+      const out = path.resolve(values.out);
+      await withOps(async (env) => {
+        const r = await exportData(env, out, { projects: values.project });
+        console.log(`Export written to ${out}`);
+        for (const p of r.manifest.projects)
+          console.log(`  ${p.name} (${p.id}): ${p.proofs} proofs, ${p.versions} versions`);
+        console.log(`  ${r.people} people referenced, ${r.files} originals (${mb(r.bytes)})`);
+      });
+      return;
+    }
+    case 'import': {
+      const file = positionals[0];
+      if (!file) fail(`Use "${product.cliName} import FILE".`);
+      const { importData, ALREADY_HERE } = await import('./modules/ops/export.js');
+      await withOps(async (env) => {
+        const r = await importData(env, path.resolve(file));
+        for (const p of r.imported) {
+          const rows = Object.entries(p.rows)
+            .filter(([, n]) => n)
+            .map(([t, n]) => `${n} ${t}`)
+            .join(', ');
+          console.log(`Imported ${p.name} (${p.id}): ${p.originals} originals; ${rows}`);
+        }
+        for (const s of r.skipped) console.log(`Skipped ${s.name} (${s.id}): ${s.reason}`);
+        if (r.createdUsers.length) {
+          console.log(
+            `Created ${r.createdUsers.length} deactivated account(s) for people who aren't here yet (reactivate them in Administration → People):`,
+          );
+          for (const u of r.createdUsers) console.log(`  - ${u.name} <${u.email}>`);
+        }
+        if (r.createdGuests) console.log(`Added ${r.createdGuests} guest reviewer(s).`);
+        if (r.renderJobs)
+          console.log(
+            `${r.renderJobs} version(s) are queued to be prepared when the server starts.`,
+          );
+        // Projects that are already here are fine (importing twice is safe); failures aren't.
+        if (r.skipped.some((s) => s.reason !== ALREADY_HERE)) process.exitCode = 1;
+      });
+      return;
     }
     case 'doctor': {
       const checks = await doctor();

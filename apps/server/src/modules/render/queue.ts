@@ -6,6 +6,7 @@ import { mkdir, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { RenderErrorCode } from '@opensuite/proof-shared';
 import type { Ctx } from '../../context.js';
+import type { DB } from '../../db/index.js';
 import type { ProofVersionsTable, RenderJobsTable, RenditionsTable } from '../../db/schema.js';
 import { ulid } from '../../lib/ids.js';
 import { isoIn, nowIso } from '../../lib/time.js';
@@ -20,6 +21,27 @@ export const MAX_ATTEMPTS = 2;
 const BACKOFF_MS = [10_000, 60_000, 300_000];
 
 type ReadyHook = (versionId: string) => Promise<void>;
+
+/** Queue a render job for a version. It runs when a server's queue is started (CLI imports too). */
+export async function enqueueRender(db: DB, versionId: string) {
+  await db
+    .insertInto('render_jobs')
+    .values({
+      id: ulid(),
+      version_id: versionId,
+      kind: 'render',
+      status: 'queued',
+      attempts: 0,
+      run_after: nowIso(),
+      locked_until: null,
+      started_at: null,
+      finished_at: null,
+      error: null,
+      worker_id: null,
+      created_at: nowIso(),
+    })
+    .execute();
+}
 
 export class RenderQueue {
   private active = 0;
@@ -37,23 +59,7 @@ export class RenderQueue {
   }
 
   async enqueue(versionId: string, db = this.ctx.db) {
-    await db
-      .insertInto('render_jobs')
-      .values({
-        id: ulid(),
-        version_id: versionId,
-        kind: 'render',
-        status: 'queued',
-        attempts: 0,
-        run_after: nowIso(),
-        locked_until: null,
-        started_at: null,
-        finished_at: null,
-        error: null,
-        worker_id: null,
-        created_at: nowIso(),
-      })
-      .execute();
+    await enqueueRender(db, versionId);
   }
 
   async start() {

@@ -850,3 +850,34 @@ input[aria-invalid='true'] {
 .status-chip.s-approved svg {
   color: var(--status-approved);
 }
+
+/* Keyboard keys, in shortcut lists and hints. */
+kbd {
+  display: inline-block;
+  min-width: 1.8em;
+  padding: 0 var(--space-1);
+  font-family: var(--font-mono);
+  font-size: var(--size-small);
+  text-align: center;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+.shortcuts td:first-child {
+  white-space: nowrap;
+}
+.nav-search {
+  color: var(--nav-text-strong);
+}
+.nav-search:hover {
+  background: var(--nav-hover);
+}
+.template-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.template-main .tag {
+  margin-left: var(--space-2);
+}

@@ -101,6 +101,9 @@ export interface ProjectsTable {
   created_at: string;
   archived_at: string | null;
   chat_webhook_url_enc: string | null;
+  default_template_id: string | null;
+  legal_hold: Bool;
+  last_activity_at: string | null;
 }
 
 export interface ProjectMembersTable {
@@ -165,6 +168,7 @@ export interface ProofVersionsTable {
   page_sizes_json: string;
   /** MediaInfo JSON for video and audio (0004_media). */
   media_json: string | null;
+  text_indexed: Bool;
   created_at: string;
 }
 
@@ -368,6 +372,8 @@ export interface ProofStagesTable {
   deadline_hours: number | null;
   auto_start: Bool;
   lock_on_approve: Bool;
+  reminders_json: string | null;
+  reminders_sent_json: string;
 }
 
 export interface DecisionsTable {
@@ -391,6 +397,7 @@ export interface DecisionsTable {
   user_agent: string | null;
   created_at: string;
   superseded_by: string | null;
+  imported: Bool;
 }
 
 export interface NotificationsTable {
@@ -466,4 +473,71 @@ export interface Database {
   push_subscriptions: PushSubscriptionsTable;
   proof_follows: ProofFollowsTable;
   comment_mentions: CommentMentionsTable;
+  workflow_templates: WorkflowTemplatesTable;
+  labels: LabelsTable;
+  proof_labels: ProofLabelsTable;
+  activity: ActivityTable;
+  certificates: CertificatesTable;
+  search_docs: SearchDocsTable;
+}
+
+// ----- Workflow and compliance: migration 0005_workflow_compliance -----
+
+export interface WorkflowTemplatesTable {
+  id: string;
+  name: string;
+  description: string;
+  project_id: string | null;
+  on_new_version: string;
+  start_on_upload: Bool;
+  stages_json: string;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LabelsTable {
+  id: string;
+  name: string;
+  color: number;
+  created_at: string;
+}
+
+export interface ProofLabelsTable {
+  proof_id: string;
+  label_id: string;
+}
+
+export interface ActivityTable {
+  id: string;
+  project_id: string;
+  proof_id: string;
+  actor_type: string | null;
+  actor_id: string | null;
+  type: string;
+  data_json: string;
+  created_at: string;
+}
+
+export interface CertificatesTable {
+  id: string;
+  proof_id: string;
+  version_id: string | null;
+  created_by: string;
+  created_at: string;
+  digest: string;
+}
+
+export interface SearchDocsTable {
+  id: string;
+  kind: string;
+  project_id: string;
+  proof_id: string;
+  thread_id: string | null;
+  version_id: string | null;
+  page: number | null;
+  visibility: string;
+  title: string;
+  body: string;
+  updated_at: string;
 }

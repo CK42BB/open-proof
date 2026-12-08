@@ -7,6 +7,9 @@ import path from 'node:path';
 import { product } from '@opensuite/brand';
 import { buildApp, type BuiltApp } from '../app.js';
 import { envKey, loadConfig } from '../config.js';
+import { openDatabase } from '../db/index.js';
+import { createStorage } from '../modules/files/storage.js';
+import type { OpsEnv } from '../modules/ops/backup.js';
 
 export interface TestServer extends BuiltApp {
   dir: string;
@@ -14,7 +17,7 @@ export interface TestServer extends BuiltApp {
 }
 
 /** On Postgres, give every test server its own fresh database so test files can run in parallel. */
-async function isolatedPostgres(baseUrl: string) {
+export async function isolatedPostgres(baseUrl: string) {
   const pg = (await import('pg')).default;
   const name = `${product.code}_test_${process.pid}_${Math.random().toString(36).slice(2, 8)}`;
   const admin = new pg.Client({ connectionString: baseUrl });
@@ -58,6 +61,41 @@ export async function startTestServer(
     dir,
     async close() {
       await built.stop();
+      await pgdb?.drop();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+/**
+ * A bare instance (data dir, database, storage) without a running app or migrations, as the CLI
+ * sees it: the target for restore and import tests.
+ */
+export async function tempInstance(
+  opts: { sqlite?: boolean } = {},
+): Promise<OpsEnv & { dir: string; close(): Promise<void> }> {
+  const dir = mkdtempSync(path.join(tmpdir(), `${product.code}-inst-`));
+  const pgdb =
+    process.env.DATABASE_URL && !opts.sqlite
+      ? await isolatedPostgres(process.env.DATABASE_URL)
+      : null;
+  const config = loadConfig({
+    NODE_ENV: 'test',
+    [envKey('DATA_DIR')]: dir,
+    [envKey('LOG_LEVEL')]: 'silent',
+    ...(pgdb ? { DATABASE_URL: pgdb.url } : {}),
+  });
+  const handle = await openDatabase(config);
+  return {
+    config,
+    handle,
+    storage: createStorage(config),
+    dir,
+    async close() {
+      await handle.close();
+      // pg's pool resolves end() before its sockets are gone; a forced DROP DATABASE right away
+      // can hit a closing client with an unhandled "terminating connection" error.
+      if (pgdb) await new Promise((r) => setTimeout(r, 250));
       await pgdb?.drop();
       rmSync(dir, { recursive: true, force: true });
     },
@@ -125,6 +163,7 @@ export class Client {
   get = (url: string) => this.req('GET', url);
   post = (url: string, body: unknown = {}) => this.req('POST', url, body);
   patch = (url: string, body: unknown = {}) => this.req('PATCH', url, body);
+  put = (url: string, body: unknown = {}) => this.req('PUT', url, body);
   del = (url: string) => this.req('DELETE', url);
 }
 

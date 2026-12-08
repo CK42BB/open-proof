@@ -218,3 +218,82 @@
     min-width: 44px;
   }
 }
+
+/* Review stages (M4): the timeline in the panel and the stage cards in the review sheet. */
+.stage-timeline,
+.stage-list,
+.activity-list,
+.cert-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.stage-step {
+  position: relative;
+  padding: var(--space-2) 0 var(--space-2) var(--space-4);
+  border-left: 2px solid var(--border);
+}
+.stage-step::before {
+  content: '';
+  position: absolute;
+  left: -7px;
+  top: calc(var(--space-2) + 3px);
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-pill);
+  border: 2px solid var(--text-soft);
+  background: var(--bg);
+}
+/* Status is in the text tag too; the marker shape adds a second, non-color cue. */
+.stage-step.s-active::before {
+  border-color: var(--text);
+  background: var(--text);
+}
+.stage-step.s-complete::before {
+  border-color: var(--status-approved);
+  background: var(--status-approved);
+}
+.stage-step.s-skipped::before {
+  border-style: dashed;
+}
+.stage-step p {
+  margin: var(--space-1) 0;
+}
+.stage-card {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  min-width: 0;
+}
+.stage-card legend {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-1);
+  font-weight: 600;
+}
+.stage-actions {
+  gap: 0;
+  align-self: flex-end;
+}
+.sheet-options summary,
+.activity summary {
+  cursor: pointer;
+  padding: var(--space-1) 0;
+}
+.activity-list li,
+.cert-list li {
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--border);
+}
+.template-pick {
+  align-items: flex-end;
+}
+@media (pointer: coarse) {
+  .options li {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+}

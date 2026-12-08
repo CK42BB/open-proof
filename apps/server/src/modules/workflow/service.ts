@@ -2,16 +2,20 @@
 // Reviews and decisions (PRD §6.8, skill proof-workflow-decisions). The pure state machine in
 // shared/workflow.ts decides; this module loads its state, persists the result in the same
 // transaction as the change, and carries out the effects (notifications, Chat posts, locks)
-// after commit. M2 runs one stage per proof; the tables already hold ordered stages.
+// after commit. Reviews run ordered stages (M4): each with its own reviewers (participants carry
+// their stage position), rule, deadline, auto-start, lock-on-approve and reminders.
 //
 // Decisions are evidence: rows are only ever inserted, except `superseded_by`, which is set
-// by supersede() below and nowhere else.
+// by supersede() below, and IP addresses past the retention period, truncated by truncateIps().
 import {
   canCommentOn,
   canCreateShareLink,
+  canDecideOnBehalf,
   canDownloadSource,
+  canLock,
   canManageReview,
   canTriageThreads,
+  canUnlock,
   decideBlocker,
   deriveStatus,
   isApproval,
@@ -24,8 +28,10 @@ import {
   type Outcome,
   type Participant,
   type ParticipantRole,
+  type OnNewVersion,
   type Person,
   type PrincipalType,
+  type ReminderPlan,
   type ReviewStage,
   type ReviewState,
   type Rule,
@@ -34,7 +40,7 @@ import {
   type WfEvent,
   type WorkflowState,
 } from '@opensuite/proof-shared';
-import type { Kysely, Transaction } from 'kysely';
+import { sql, type Kysely, type Transaction } from 'kysely';
 import type { Ctx } from '../../context.js';
 import type {
   Database,
@@ -43,12 +49,14 @@ import type {
   ProofStagesTable,
   ProofsTable,
 } from '../../db/schema.js';
-import { conflict, HttpError } from '../../lib/errors.js';
+import { json } from '../../db/index.js';
+import { conflict, forbidden, HttpError } from '../../lib/errors.js';
 import { ulid } from '../../lib/ids.js';
 import type { Principal } from '../../lib/principal.js';
 import { nowIso } from '../../lib/time.js';
 import { refreshGuestScopes } from '../../realtime/gateway.js';
 import { proofAudience, publishToProof } from '../../realtime/publish.js';
+import { noteActivity } from '../activity/service.js';
 import { audit } from '../admin/audit.js';
 import { postToChat } from '../integrations/chat.js';
 import { followersOf } from '../notifications/routes.js';
@@ -135,9 +143,12 @@ async function saveState(
   state: WorkflowState,
   actorUserId: string | null,
 ) {
-  const before = new Map(prev.stages.map((s) => [s.id, JSON.stringify(s)]));
+  const before = new Map(prev.stages.map((s) => [s.id, s]));
   for (const s of state.stages) {
-    if (before.get(s.id) === JSON.stringify(s)) continue;
+    const old = before.get(s.id);
+    if (JSON.stringify(old) === JSON.stringify(s)) continue;
+    // A new activation or due date starts the reminder schedule again.
+    const fresh = !old || old.startedAt !== s.startedAt || old.dueAt !== s.dueAt;
     await trx
       .updateTable('proof_stages')
       .set({
@@ -146,6 +157,7 @@ async function saveState(
         started_at: s.startedAt,
         due_at: s.dueAt,
         completed_at: s.completedAt,
+        ...(fresh ? { reminders_sent_json: '[]' } : {}),
       })
       .where('id', '=', s.id)
       .execute();
@@ -337,7 +349,35 @@ async function runEffects(ctx: Ctx, proof: ProofsTable, effects: Effect[], ec: E
         await postToChat(ctx, proof.project_id, text);
         break;
       }
+      case 'stage_started':
+      case 'stage_completed': {
+        const st = await ctx.db
+          .selectFrom('proof_stages')
+          .select(['name', 'position'])
+          .where('id', '=', e.stageId)
+          .executeTakeFirst();
+        await noteActivity(ctx, {
+          projectId: proof.project_id,
+          proofId: proof.id,
+          actor: ec.actor,
+          type: e.type === 'stage_started' ? 'stage.started' : 'stage.completed',
+          data: {
+            stage: st?.name ?? '',
+            position: st?.position ?? 0,
+            version: v,
+            ...(e.type === 'stage_completed' ? { outcome: e.outcome } : {}),
+          },
+        });
+        break;
+      }
       case 'lock':
+        await noteActivity(ctx, {
+          projectId: proof.project_id,
+          proofId: proof.id,
+          actor: ec.actor,
+          type: 'proof.locked',
+          data: { reason: 'approved' },
+        });
         await audit(ctx, {
           actorId: ec.actor?.type === 'user' ? ec.actor.id : null,
           action: 'proof.lock',
@@ -445,7 +485,12 @@ const toStage = (s: ProofStagesTable): ReviewStage => ({
   startedAt: s.started_at,
   dueAt: s.due_at,
   completedAt: s.completed_at,
+  deadlineHours: s.deadline_hours,
+  autoStart: !!s.auto_start,
+  lockOnApprove: !!s.lock_on_approve,
+  reminders: json<ReminderPlan | null>(s.reminders_json, null),
 });
+export { toStage };
 
 /** The review as the caller may see it. Guests see only participants visible to guests. */
 export async function reviewState(ctx: Ctx, pa: ProofAccess): Promise<ReviewState> {
@@ -478,24 +523,32 @@ export async function reviewState(ctx: Ctx, pa: ProofAccess): Promise<ReviewStat
       ]),
     );
   const parts = await pq.execute();
-  const decisions = stage
-    ? await ctx.db
-        .selectFrom('decisions')
-        .selectAll()
-        .where('proof_id', '=', proof.id)
-        .where('stage_id', '=', stage.id)
-        .where('version_id', '=', proof.current_version_id ?? '')
-        .where('superseded_by', 'is', null)
-        .execute()
-    : [];
-  const latest = new Map(decisions.map((d) => [keyOf(d.principal_type, d.principal_id), d]));
+  // Each participant's latest decision on the current version, in their own stage.
+  const decisions = await ctx.db
+    .selectFrom('decisions')
+    .selectAll()
+    .where('proof_id', '=', proof.id)
+    .where('version_id', '=', proof.current_version_id ?? '')
+    .where('superseded_by', 'is', null)
+    .execute();
+  const stageAt = new Map(stages.map((s) => [s.position, s.id]));
+  const byStage = new Map(
+    decisions.map((d) => [`${d.stage_id}|${keyOf(d.principal_type, d.principal_id)}`, d]),
+  );
+  const decisionOf = (k: string, position: number) =>
+    byStage.get(`${stageAt.get(position) ?? ''}|${k}`);
+  const latest = new Map(
+    decisions
+      .filter((d) => d.stage_id === stage?.id)
+      .map((d) => [keyOf(d.principal_type, d.principal_id), d]),
+  );
   const names = await people(
     ctx,
     parts.map((p) => ({ type: p.principal_type as PrincipalType, id: p.principal_id })),
   );
   const participants: Participant[] = parts.map((p) => {
     const k = keyOf(p.principal_type, p.principal_id);
-    const d = latest.get(k);
+    const d = decisionOf(k, p.stage_position);
     return {
       person: personFor(
         pa,
@@ -505,6 +558,7 @@ export async function reviewState(ctx: Ctx, pa: ProofAccess): Promise<ReviewStat
       role: p.role as ParticipantRole,
       visibleToGuests: !!p.visible_to_guests,
       invitedAt: p.invited_at,
+      stagePosition: p.stage_position,
       decision: (d?.decision as Decision | undefined) ?? null,
       decidedAt: d?.created_at ?? null,
     };
@@ -527,6 +581,8 @@ export async function reviewState(ctx: Ctx, pa: ProofAccess): Promise<ReviewStat
     status: proof.status as ReviewState['status'],
     lockedAt: proof.locked_at,
     stage: stage ? toStage(stage) : null,
+    stages: stages.map(toStage),
+    onNewVersion: proof.on_new_version as OnNewVersion,
     participants,
     me: {
       participantRole: (mine?.role as ParticipantRole | undefined) ?? null,
@@ -543,12 +599,21 @@ export async function reviewState(ctx: Ctx, pa: ProofAccess): Promise<ReviewStat
       canTriage: canTriageThreads(fresh.grant),
       canDownload: canDownloadSource(fresh.grant),
       canShare: canCreateShareLink(fresh.grant, { canDownload: false, canDecide: false }),
+      canDecideOnBehalf: canDecideOnBehalf(fresh.grant),
+      canLock:
+        canLock(fresh.grant) &&
+        (proof.status === 'approved' || proof.status === 'approved_with_changes'),
+      canUnlock: !!proof.locked_at && canUnlock(fresh.grant),
     },
     openThreadCount: Number(open?.n ?? 0),
   };
 }
 
-export function toDecisionRecord(d: DecisionsTable, internal: boolean): DecisionRecord {
+export function toDecisionRecord(
+  d: DecisionsTable,
+  internal: boolean,
+  recorderName?: string,
+): DecisionRecord {
   return {
     id: d.id,
     proofId: d.proof_id,
@@ -567,7 +632,23 @@ export function toDecisionRecord(d: DecisionsTable, internal: boolean): Decision
     userAgent: internal ? d.user_agent : null,
     createdAt: d.created_at,
     supersededBy: d.superseded_by,
+    recordedBy: d.recorded_by_user_id
+      ? { id: d.recorded_by_user_id, name: recorderName ?? 'A teammate' }
+      : null,
+    onBehalfReason: d.on_behalf_reason,
+    imported: !!Number(d.imported),
   };
+}
+
+async function recorderNames(ctx: Ctx, rows: DecisionsTable[]) {
+  const ids = [...new Set(rows.map((r) => r.recorded_by_user_id).filter((x): x is string => !!x))];
+  if (!ids.length) return new Map<string, string>();
+  const users = await ctx.db
+    .selectFrom('users')
+    .select(['id', 'display_name'])
+    .where('id', 'in', ids)
+    .execute();
+  return new Map(users.map((u) => [u.id, u.display_name]));
 }
 
 /** The decision record. Internal people see all of it; guests see only their own decisions. */
@@ -580,7 +661,9 @@ export async function decisionRecords(ctx: Ctx, pa: ProofAccess): Promise<Decisi
   const internal = seesInternal(pa.grant);
   if (!internal)
     q = q.where('principal_type', '=', 'guest').where('principal_id', '=', pa.principal.id);
-  return (await q.limit(1000).execute()).map((d) => toDecisionRecord(d, internal));
+  const rows = await q.limit(1000).execute();
+  const names = await recorderNames(ctx, rows);
+  return rows.map((d) => toDecisionRecord(d, internal, names.get(d.recorded_by_user_id ?? '')));
 }
 
 // ----- Changing -----
@@ -619,6 +702,8 @@ async function ensureStage(trx: Db, proofId: string, rule: Rule, quorumN: number
       deadline_hours: null,
       auto_start: 1,
       lock_on_approve: 0,
+      reminders_json: null,
+      reminders_sent_json: '[]',
     })
     .execute();
   return id;
@@ -638,6 +723,7 @@ export async function upsertParticipants(
   inviterId: string,
   proofId: string,
   specs: ReviewerSpec[],
+  stagePosition = 0,
 ) {
   const added: PrincipalRef[] = [];
   const now = nowIso();
@@ -676,7 +762,11 @@ export async function upsertParticipants(
     if (existing) {
       await ctx.db
         .updateTable('participants')
-        .set({ role: s.role, allow_download: s.allowDownload ? 1 : 0 })
+        .set({
+          role: s.role,
+          allow_download: s.allowDownload ? 1 : 0,
+          stage_position: stagePosition,
+        })
         .where('proof_id', '=', proofId)
         .where('principal_type', '=', ref.type)
         .where('principal_id', '=', ref.id)
@@ -690,7 +780,7 @@ export async function upsertParticipants(
         principal_type: ref.type,
         principal_id: ref.id,
         role: s.role,
-        stage_position: 0,
+        stage_position: stagePosition,
         visible_to_guests: 1,
         allow_download: s.allowDownload ? 1 : 0,
         invited_by: inviterId,
@@ -700,8 +790,262 @@ export async function upsertParticipants(
       })
       .execute();
     added.push(ref);
+    const proof = await ctx.db
+      .selectFrom('proofs')
+      .select('project_id')
+      .where('id', '=', proofId)
+      .executeTakeFirst();
+    if (proof)
+      await noteActivity(ctx, {
+        projectId: proof.project_id,
+        proofId,
+        actor: { type: 'user', id: inviterId },
+        type: 'participant.added',
+        data: { principalType: ref.type, principalId: ref.id, role: s.role, stage: stagePosition },
+      });
   }
   return added;
+}
+
+/** A person's key from a reviewer spec, resolved like upsertParticipants does (for dedupe). */
+async function refOfSpec(ctx: Ctx, s: ReviewerSpec): Promise<string> {
+  if (s.userId) return keyOf('user', s.userId);
+  const email = s.email!.toLowerCase();
+  const u = await ctx.db
+    .selectFrom('users')
+    .select(['id', 'deactivated_at', 'role'])
+    .where('email', '=', email)
+    .executeTakeFirst();
+  if (u && !u.deactivated_at && u.role !== 'bot') return keyOf('user', u.id);
+  const g = await ctx.db
+    .selectFrom('guests')
+    .select('id')
+    .where('email', '=', email)
+    .executeTakeFirst();
+  return g ? keyOf('guest', g.id) : `email:${email}`;
+}
+
+export interface StageSpec {
+  id?: string;
+  name: string;
+  rule: Rule;
+  quorumN: number | null;
+  deadlineHours: number | null;
+  autoStart: boolean;
+  lockOnApprove: boolean;
+  reminders: ReminderPlan | null;
+  reviewers: ReviewerSpec[];
+}
+
+const FINISHED = new Set(['complete', 'skipped', 'active']);
+
+/**
+ * Set a proof's stages and their reviewers (PRD D-3). Stages that have run (or are running) keep
+ * their place at the front, in order; the running stage may change its rule, deadline and
+ * reviewers; finished ones only keep their history. Pending stages are replaced freely. Each
+ * person reviews in one stage. Returns the people newly asked to review in the running stage.
+ */
+export async function setWorkflow(
+  ctx: Ctx,
+  pa: ProofAccess,
+  inviter: { id: string; name: string },
+  input: { onNewVersion: OnNewVersion; stages: StageSpec[] },
+  /** The review is about to start over (send again): every stage is editable. */
+  restart = false,
+): Promise<{ addedToActive: PrincipalRef[] }> {
+  if (pa.proof.locked_at)
+    throw new HttpError(423, 'locked', 'This proof is approved and locked. Unlock it first.');
+  const existing = await ctx.db
+    .selectFrom('proof_stages')
+    .selectAll()
+    .where('proof_id', '=', pa.proof.id)
+    .orderBy('position')
+    .execute();
+  const FIXED = restart ? new Set<string>() : FINISHED;
+  const started = existing.filter((s) => FIXED.has(s.status));
+  // Started stages must come first, in their order, and can't be removed.
+  for (let i = 0; i < started.length; i++) {
+    if (input.stages[i]?.id !== started[i]!.id)
+      throw conflict('Stages that have started stay in place. Add new stages after them.');
+  }
+  const known = new Map(existing.map((s) => [s.id, s]));
+  for (const st of input.stages)
+    if (st.id && !known.has(st.id)) throw new HttpError(400, 'bad_request', 'Unknown stage');
+  // One stage per person.
+  const seen = new Map<string, string>();
+  for (const st of input.stages) {
+    if (st.id && known.get(st.id)!.status !== 'active' && FIXED.has(known.get(st.id)!.status))
+      continue;
+    for (const r of st.reviewers.filter((x) => x.role !== 'viewer')) {
+      const k = await refOfSpec(ctx, r);
+      if (seen.has(k))
+        throw new HttpError(
+          400,
+          'bad_request',
+          'Each person reviews in one stage. Remove the duplicate.',
+        );
+      seen.set(k, st.name);
+    }
+    if (st.rule === 'decision_maker' && !st.reviewers.some((r) => r.role === 'decision_maker'))
+      throw new HttpError(400, 'bad_request', `Choose who makes the decision in “${st.name}”`);
+  }
+  const keep = new Set(input.stages.map((s) => s.id).filter(Boolean) as string[]);
+  const active = restart ? undefined : existing.find((s) => s.status === 'active');
+  const activeBefore = active
+    ? new Set(
+        (
+          await ctx.db
+            .selectFrom('participants')
+            .select(['principal_type', 'principal_id'])
+            .where('proof_id', '=', pa.proof.id)
+            .where('stage_position', '=', active.position)
+            .where('role', 'in', ['reviewer', 'decision_maker'])
+            .execute()
+        ).map((r) => keyOf(r.principal_type, r.principal_id)),
+      )
+    : new Set<string>();
+
+  // Stage rows: positions move through a temporary range to respect the unique index.
+  const positions = new Map<string, number>();
+  await ctx.db.transaction().execute(async (trx) => {
+    for (const s of existing.filter((x) => !keep.has(x.id)))
+      await trx.deleteFrom('proof_stages').where('id', '=', s.id).execute();
+    for (const s of existing.filter((x) => keep.has(x.id)))
+      await trx
+        .updateTable('proof_stages')
+        .set({ position: s.position + 1000 })
+        .where('id', '=', s.id)
+        .execute();
+    for (let i = 0; i < input.stages.length; i++) {
+      const st = input.stages[i]!;
+      const row = st.id ? known.get(st.id)! : null;
+      const finished = row && row.status !== 'active' && FIXED.has(row.status);
+      const quorum = st.rule === 'quorum' ? (st.quorumN ?? 1) : null;
+      if (row) {
+        await trx
+          .updateTable('proof_stages')
+          .set(
+            finished
+              ? { position: i }
+              : {
+                  position: i,
+                  name: st.name,
+                  rule: st.rule,
+                  quorum_n: quorum,
+                  deadline_hours: st.deadlineHours,
+                  auto_start: st.autoStart ? 1 : 0,
+                  lock_on_approve: st.lockOnApprove ? 1 : 0,
+                  reminders_json: st.reminders ? JSON.stringify(st.reminders) : null,
+                },
+          )
+          .where('id', '=', row.id)
+          .execute();
+        positions.set(row.id, i);
+      } else {
+        const id = ulid();
+        await trx
+          .insertInto('proof_stages')
+          .values({
+            id,
+            proof_id: pa.proof.id,
+            position: i,
+            name: st.name,
+            rule: st.rule,
+            quorum_n: quorum,
+            status: 'pending',
+            outcome: null,
+            started_at: null,
+            due_at: null,
+            completed_at: null,
+            deadline_hours: st.deadlineHours,
+            auto_start: st.autoStart ? 1 : 0,
+            lock_on_approve: st.lockOnApprove ? 1 : 0,
+            reminders_json: st.reminders ? JSON.stringify(st.reminders) : null,
+            reminders_sent_json: '[]',
+          })
+          .execute();
+      }
+    }
+    // Reviewers of finished stages follow their stage to its new position.
+    for (const s of existing.filter((x) => keep.has(x.id)))
+      await trx
+        .updateTable('participants')
+        .set({ stage_position: positions.get(s.id)! + 1000 })
+        .where('proof_id', '=', pa.proof.id)
+        .where('stage_position', '=', s.position)
+        .execute();
+    await trx
+      .updateTable('participants')
+      .set((eb) => ({ stage_position: eb('stage_position', '-', 1000) }))
+      .where('proof_id', '=', pa.proof.id)
+      .where('stage_position', '>=', 1000)
+      .execute();
+    await trx
+      .updateTable('proofs')
+      .set({ on_new_version: input.onNewVersion, updated_at: nowIso() })
+      .where('id', '=', pa.proof.id)
+      .execute();
+  });
+
+  // Reviewers per stage (finished stages keep theirs).
+  const wanted = new Set<string>();
+  for (let i = 0; i < input.stages.length; i++) {
+    const st = input.stages[i]!;
+    const row = st.id ? known.get(st.id) : null;
+    if (row && row.status !== 'active' && FIXED.has(row.status)) {
+      for (const p of await ctx.db
+        .selectFrom('participants')
+        .select(['principal_type', 'principal_id'])
+        .where('proof_id', '=', pa.proof.id)
+        .where('stage_position', '=', i)
+        .execute())
+        wanted.add(keyOf(p.principal_type, p.principal_id));
+      continue;
+    }
+    await upsertParticipants(ctx, inviter.id, pa.proof.id, st.reviewers, i);
+    for (const r of st.reviewers) wanted.add(await refOfSpec(ctx, r));
+  }
+  // Reviewers no longer in any stage leave the review (viewers stay).
+  const gone = (
+    await ctx.db
+      .selectFrom('participants')
+      .select(['principal_type', 'principal_id'])
+      .where('proof_id', '=', pa.proof.id)
+      .where('role', 'in', ['reviewer', 'decision_maker'])
+      .execute()
+  ).filter((p) => !wanted.has(keyOf(p.principal_type, p.principal_id)));
+  for (const g of gone) {
+    await ctx.db
+      .deleteFrom('participants')
+      .where('proof_id', '=', pa.proof.id)
+      .where('principal_type', '=', g.principal_type)
+      .where('principal_id', '=', g.principal_id)
+      .execute();
+    await noteActivity(ctx, {
+      projectId: pa.proof.project_id,
+      proofId: pa.proof.id,
+      actor: { type: 'user', id: inviter.id },
+      type: 'participant.removed',
+      data: { principalType: g.principal_type, principalId: g.principal_id },
+    });
+    if (g.principal_type === 'guest') await refreshGuestScopes(ctx, { guestId: g.principal_id });
+  }
+
+  // Who is newly asked to decide in the running stage?
+  const addedToActive: PrincipalRef[] = [];
+  if (active) {
+    const pos = positions.get(active.id)!;
+    for (const r of await ctx.db
+      .selectFrom('participants')
+      .select(['principal_type', 'principal_id'])
+      .where('proof_id', '=', pa.proof.id)
+      .where('stage_position', '=', pos)
+      .where('role', 'in', ['reviewer', 'decision_maker'])
+      .execute())
+      if (!activeBefore.has(keyOf(r.principal_type, r.principal_id)))
+        addedToActive.push({ type: r.principal_type as PrincipalType, id: r.principal_id });
+  }
+  return { addedToActive };
 }
 
 /** When email isn't set up, staff copy sign-in links by hand (they don't verify the email). */
@@ -735,6 +1079,8 @@ export async function sendForReview(
     quorumN: number | null;
     dueAt: string | null;
     message: string;
+    stages?: StageSpec[];
+    onNewVersion?: OnNewVersion;
   },
 ) {
   if (!pa.proof.current_version_id) throw conflict('Upload a file before sending it for review');
@@ -744,7 +1090,43 @@ export async function sendForReview(
       'locked',
       'This proof is approved and locked. Unlock it to review it again.',
     );
-  const added = await upsertParticipants(ctx, inviter.id, pa.proof.id, input.reviewers);
+  const wasActive = await ctx.db
+    .selectFrom('proof_stages')
+    .select(['id', 'position'])
+    .where('proof_id', '=', pa.proof.id)
+    .where('status', '=', 'active')
+    .executeTakeFirst();
+  let added: PrincipalRef[];
+  if (input.stages) {
+    // Multi-stage (M4): the stages carry their reviewers.
+    added = (
+      await setWorkflow(
+        ctx,
+        pa,
+        inviter,
+        {
+          onNewVersion: input.onNewVersion ?? (pa.proof.on_new_version as OnNewVersion),
+          stages: input.stages,
+        },
+        !wasActive,
+      )
+    ).addedToActive;
+  } else {
+    // One stage (the M2 API): reviewers and rule for the first stage.
+    added = await upsertParticipants(ctx, inviter.id, pa.proof.id, input.reviewers);
+    if (input.rule === 'decision_maker') {
+      const dm = await ctx.db
+        .selectFrom('participants')
+        .select('principal_id')
+        .where('proof_id', '=', pa.proof.id)
+        .where('role', '=', 'decision_maker')
+        .executeTakeFirst();
+      if (!dm) throw new HttpError(400, 'bad_request', 'Choose who makes the decision');
+    }
+    await ctx.db.transaction().execute(async (trx) => {
+      await ensureStage(trx, pa.proof.id, input.rule, input.quorumN);
+    });
+  }
   const reviewers = await ctx.db
     .selectFrom('participants')
     .select((eb) => eb.fn.countAll<number>().as('n'))
@@ -752,56 +1134,30 @@ export async function sendForReview(
     .where('role', 'in', ['reviewer', 'decision_maker'])
     .executeTakeFirst();
   if (!Number(reviewers?.n)) throw new HttpError(400, 'bad_request', 'Add at least one reviewer');
-  if (input.rule === 'decision_maker') {
-    const dm = await ctx.db
-      .selectFrom('participants')
-      .select('principal_id')
-      .where('proof_id', '=', pa.proof.id)
-      .where('role', '=', 'decision_maker')
-      .executeTakeFirst();
-    if (!dm) throw new HttpError(400, 'bad_request', 'Choose who makes the decision');
-  }
-  const current = await ctx.db
-    .selectFrom('proof_stages')
-    .select('status')
-    .where('proof_id', '=', pa.proof.id)
-    .where('position', '=', 0)
-    .executeTakeFirst();
   const actor: PrincipalRef = { type: 'user', id: inviter.id };
   let r: Awaited<ReturnType<typeof applyEvent>> | null = null;
   try {
-    if (current?.status === 'active') {
-      // Already under way: update the rule and due date, and invite only the new people.
-      await ctx.db.transaction().execute(async (trx) => {
-        await ensureStage(trx, pa.proof.id, input.rule, input.quorumN);
-        await trx
+    if (wasActive) {
+      // Already under way: update the due date, and invite only the new people.
+      if (input.dueAt !== undefined)
+        await ctx.db
           .updateTable('proof_stages')
-          .set({ due_at: input.dueAt })
+          .set({ due_at: input.dueAt, reminders_sent_json: '[]' })
           .where('proof_id', '=', pa.proof.id)
-          .where('position', '=', 0)
+          .where('status', '=', 'active')
           .execute();
-      });
       // A rule change can complete the stage: re-evaluate (removing nobody).
       r = await applyEvent(ctx, pa.proof.id, { type: 'participant_removed', key: '-' }, { actor });
-      const stage = await ctx.db
-        .selectFrom('proof_stages')
-        .select('id')
-        .where('proof_id', '=', pa.proof.id)
-        .where('position', '=', 0)
-        .executeTakeFirstOrThrow();
-      r.effects.unshift({ type: 'notify', template: 'review_requested', stageId: stage.id });
+      r.effects.unshift({ type: 'notify', template: 'review_requested', stageId: wasActive.id });
     } else {
-      r = await applyEvent(
-        ctx,
-        pa.proof.id,
-        { type: 'start', dueAt: input.dueAt },
-        {
-          actor,
-          before: async (trx) => {
-            await ensureStage(trx, pa.proof.id, input.rule, input.quorumN);
-          },
-        },
-      );
+      r = await applyEvent(ctx, pa.proof.id, { type: 'start', dueAt: input.dueAt }, { actor });
+      await noteActivity(ctx, {
+        projectId: pa.proof.project_id,
+        proofId: pa.proof.id,
+        actor,
+        type: 'review.started',
+        data: { version: await currentVersionNumber(ctx, pa.proof) },
+      });
     }
   } catch (err) {
     httpFor(err);
@@ -815,13 +1171,13 @@ export async function sendForReview(
     ctx,
     inviter.id,
     pa.proof.id,
-    current?.status === 'active' ? added : await allGuestRefs(ctx, pa.proof.id),
+    wasActive ? added : await allGuestRefs(ctx, pa.proof.id),
   );
   await runEffects(ctx, r!.proof, r!.effects, {
     actor,
     actorName: inviter.name,
     message: input.message,
-    onlyNotify: current?.status === 'active' ? added : undefined,
+    onlyNotify: wasActive ? added : undefined,
   });
   for (const g of added.filter((a) => a.type === 'guest'))
     await refreshGuestScopes(ctx, { guestId: g.id });
@@ -829,13 +1185,107 @@ export async function sendForReview(
   return { links };
 }
 
-async function allGuestRefs(ctx: Ctx, proofId: string): Promise<PrincipalRef[]> {
-  const rows = await ctx.db
+/** Change the stages of a proof without starting anything (or while a review runs). */
+export async function updateWorkflow(
+  ctx: Ctx,
+  pa: ProofAccess,
+  inviter: { id: string; name: string },
+  input: { onNewVersion: OnNewVersion; stages: StageSpec[] },
+) {
+  const { addedToActive } = await setWorkflow(ctx, pa, inviter, input);
+  const actor: PrincipalRef = { type: 'user', id: inviter.id };
+  const r = await applyEvent(
+    ctx,
+    pa.proof.id,
+    { type: 'participant_removed', key: '-' },
+    { actor },
+  ).catch(httpFor);
+  const active = r.state.stages.find((x) => x.status === 'active');
+  if (active && addedToActive.length)
+    r.effects.unshift({ type: 'notify', template: 'review_requested', stageId: active.id });
+  const links = active ? await manualLinks(ctx, inviter.id, pa.proof.id, addedToActive) : [];
+  await runEffects(ctx, r.proof, r.effects, {
+    actor,
+    actorName: inviter.name,
+    onlyNotify: addedToActive,
+  });
+  for (const g of addedToActive.filter((a) => a.type === 'guest'))
+    await refreshGuestScopes(ctx, { guestId: g.id });
+  await publishReview(ctx, pa.proof.id);
+  return { links };
+}
+
+/** Start a stage that waits for the owner (auto-start off), or skip one. */
+export async function startStage(
+  ctx: Ctx,
+  pa: ProofAccess,
+  inviter: { id: string; name: string },
+  stageId: string,
+  input: { dueAt: string | null; message: string },
+) {
+  const actor: PrincipalRef = { type: 'user', id: inviter.id };
+  const r = await applyEvent(
+    ctx,
+    pa.proof.id,
+    { type: 'start_stage', stageId, dueAt: input.dueAt ?? undefined },
+    { actor },
+  ).catch(httpFor);
+  const st = await ctx.db
+    .selectFrom('proof_stages')
+    .select('position')
+    .where('id', '=', stageId)
+    .executeTakeFirstOrThrow();
+  const guests = (await allGuestRefs(ctx, pa.proof.id, st.position)) as PrincipalRef[];
+  const links = await manualLinks(ctx, inviter.id, pa.proof.id, guests);
+  await runEffects(ctx, r.proof, r.effects, {
+    actor,
+    actorName: inviter.name,
+    message: input.message,
+  });
+  await publishReview(ctx, pa.proof.id);
+  return { links };
+}
+
+export async function skipStage(
+  ctx: Ctx,
+  pa: ProofAccess,
+  user: { id: string; name: string },
+  stageId: string,
+) {
+  const actor: PrincipalRef = { type: 'user', id: user.id };
+  const st = await ctx.db
+    .selectFrom('proof_stages')
+    .select(['name', 'position'])
+    .where('id', '=', stageId)
+    .where('proof_id', '=', pa.proof.id)
+    .executeTakeFirst();
+  if (!st) throw new HttpError(404, 'not_found', 'Stage not found');
+  const r = await applyEvent(ctx, pa.proof.id, { type: 'skip_stage', stageId }, { actor }).catch(
+    httpFor,
+  );
+  await noteActivity(ctx, {
+    projectId: pa.proof.project_id,
+    proofId: pa.proof.id,
+    actor,
+    type: 'stage.skipped',
+    data: { stage: st.name, position: st.position },
+  });
+  await runEffects(ctx, r.proof, r.effects, { actor, actorName: user.name });
+  await publishReview(ctx, pa.proof.id);
+}
+
+async function allGuestRefs(
+  ctx: Ctx,
+  proofId: string,
+  stagePosition?: number,
+): Promise<PrincipalRef[]> {
+  let q = ctx.db
     .selectFrom('participants')
     .select('principal_id')
     .where('proof_id', '=', proofId)
-    .where('principal_type', '=', 'guest')
-    .execute();
+    .where('principal_type', '=', 'guest');
+  if (stagePosition !== undefined) q = q.where('stage_position', '=', stagePosition);
+  const rows = await q.execute();
   return rows.map((r) => ({ type: 'guest', id: r.principal_id }));
 }
 
@@ -847,13 +1297,21 @@ export async function addParticipants(
   specs: ReviewerSpec[],
   message: string,
 ) {
-  const added = await upsertParticipants(ctx, inviter.id, pa.proof.id, specs);
+  // New people join the running stage (or the first one before a review starts).
   const stage = await ctx.db
     .selectFrom('proof_stages')
-    .select(['id', 'status'])
+    .select(['id', 'status', 'position'])
     .where('proof_id', '=', pa.proof.id)
-    .where('position', '=', 0)
+    .orderBy(sql`CASE WHEN status = 'active' THEN 0 ELSE 1 END`)
+    .orderBy('position')
     .executeTakeFirst();
+  const added = await upsertParticipants(
+    ctx,
+    inviter.id,
+    pa.proof.id,
+    specs,
+    stage?.status === 'active' ? stage.position : 0,
+  );
   const links =
     stage?.status === 'active' ? await manualLinks(ctx, inviter.id, pa.proof.id, added) : [];
   if (stage?.status === 'active') {
@@ -933,6 +1391,13 @@ export async function removeParticipant(
     .where('principal_type', '=', ref.type)
     .where('principal_id', '=', ref.id)
     .execute();
+  await noteActivity(ctx, {
+    projectId: pa.proof.project_id,
+    proofId: pa.proof.id,
+    actor: { type: 'user', id: actorId },
+    type: 'participant.removed',
+    data: { principalType: ref.type, principalId: ref.id },
+  });
   const r = await applyEvent(
     ctx,
     pa.proof.id,
@@ -979,6 +1444,94 @@ export async function decide(
     const [status, message] = messages[blocker]!;
     throw new HttpError(status, blocker, message);
   }
+  const principal = pa.principal;
+  return commitDecision(ctx, pa, review, input, meta, {
+    ref: { type: principal.type, id: principal.id },
+    who: await snapshotOf(ctx, principal),
+    // A share-link visitor who may decide joins the review as a reviewer.
+    joinAsReviewer: principal.type === 'guest' && !pa.participant,
+    linkId: principal.type === 'guest' ? (principal.link?.id ?? null) : null,
+    recordedBy: null,
+  });
+}
+
+/**
+ * Record a decision a reviewer gave by phone or email (PRD D-10). The record names who recorded
+ * it and why; the IP and browser are the recorder's.
+ */
+export async function decideOnBehalf(
+  ctx: Ctx,
+  pa: ProofAccess,
+  recorder: { id: string; name: string },
+  input: {
+    principalType: PrincipalType;
+    principalId: string;
+    versionId: string;
+    decision: Decision;
+    note: string;
+    reason: string;
+    confirmOpenComments?: number;
+  },
+  meta: { ip: string; userAgent: string },
+): Promise<DecisionRecord> {
+  if (!canDecideOnBehalf(pa.grant))
+    throw forbidden('Only whoever runs this review can record decisions for others');
+  const review = await reviewState(ctx, pa);
+  if (review.stage?.status !== 'active')
+    throw new HttpError(
+      409,
+      'no_active_review',
+      'This proof isn’t waiting for decisions right now',
+    );
+  const part = await ctx.db
+    .selectFrom('participants')
+    .select(['role', 'stage_position'])
+    .where('proof_id', '=', pa.proof.id)
+    .where('principal_type', '=', input.principalType)
+    .where('principal_id', '=', input.principalId)
+    .executeTakeFirst();
+  if (!part || part.role === 'viewer' || part.stage_position !== review.stage.position)
+    throw new HttpError(400, 'bad_request', 'They aren’t a reviewer in the current stage');
+  let who: { name: string; email: string };
+  if (input.principalType === 'user') {
+    const u = await ctx.db
+      .selectFrom('users')
+      .select(['display_name', 'email'])
+      .where('id', '=', input.principalId)
+      .executeTakeFirstOrThrow();
+    who = { name: u.display_name, email: u.email };
+  } else {
+    const g = await ctx.db
+      .selectFrom('guests')
+      .select(['name', 'email', 'erased_at'])
+      .where('id', '=', input.principalId)
+      .executeTakeFirstOrThrow();
+    if (g.erased_at) throw new HttpError(400, 'bad_request', 'This reviewer was erased');
+    who = { name: g.name, email: g.email };
+  }
+  return commitDecision(ctx, pa, review, input, meta, {
+    ref: { type: input.principalType, id: input.principalId },
+    who,
+    joinAsReviewer: false,
+    linkId: null,
+    recordedBy: { ...recorder, reason: input.reason },
+  });
+}
+
+async function commitDecision(
+  ctx: Ctx,
+  pa: ProofAccess,
+  review: ReviewState,
+  input: { versionId: string; decision: Decision; note: string; confirmOpenComments?: number },
+  meta: { ip: string; userAgent: string },
+  t: {
+    ref: PrincipalRef;
+    who: { name: string; email: string };
+    joinAsReviewer: boolean;
+    linkId: string | null;
+    recordedBy: { id: string; name: string; reason: string } | null;
+  },
+): Promise<DecisionRecord> {
   const proof = await ctx.db
     .selectFrom('proofs')
     .selectAll()
@@ -1009,11 +1562,9 @@ export async function decide(
       { count: review.openThreadCount },
     );
   const stage = review.stage!;
-  const principal = pa.principal;
-  const who = await snapshotOf(ctx, principal);
-  const key = keyOf(principal.type, principal.id);
+  const key = keyOf(t.ref.type, t.ref.id);
   const id = ulid();
-  const actor: PrincipalRef = { type: principal.type, id: principal.id };
+  const actor: PrincipalRef = t.recordedBy ? { type: 'user', id: t.recordedBy.id } : t.ref;
   let r;
   try {
     r = await applyEvent(
@@ -1023,14 +1574,13 @@ export async function decide(
       {
         actor,
         before: async (trx) => {
-          // A share-link visitor who may decide joins the review as a reviewer.
-          if (principal.type === 'guest' && !pa.participant)
+          if (t.joinAsReviewer)
             await trx
               .insertInto('participants')
               .values({
                 proof_id: proof.id,
-                principal_type: 'guest',
-                principal_id: principal.id,
+                principal_type: t.ref.type,
+                principal_id: t.ref.id,
                 role: 'reviewer',
                 stage_position: stage.position,
                 visible_to_guests: 1,
@@ -1048,8 +1598,8 @@ export async function decide(
             .where('proof_id', '=', proof.id)
             .where('version_id', '=', version.id)
             .where('stage_id', '=', stage.id)
-            .where('principal_type', '=', principal.type)
-            .where('principal_id', '=', principal.id)
+            .where('principal_type', '=', t.ref.type)
+            .where('principal_id', '=', t.ref.id)
             .where('superseded_by', 'is', null)
             .execute();
           await trx
@@ -1062,19 +1612,20 @@ export async function decide(
               version_sha256: version.sha256,
               stage_id: stage.id,
               stage_name: stage.name,
-              principal_type: principal.type,
-              principal_id: principal.id,
-              principal_email_snapshot: who.email,
-              principal_name_snapshot: who.name,
+              principal_type: t.ref.type,
+              principal_id: t.ref.id,
+              principal_email_snapshot: t.who.email,
+              principal_name_snapshot: t.who.name,
               decision: input.decision,
               note: input.note,
               open_threads_count: review.openThreadCount,
-              recorded_by_user_id: null,
-              on_behalf_reason: null,
+              recorded_by_user_id: t.recordedBy?.id ?? null,
+              on_behalf_reason: t.recordedBy?.reason ?? null,
               ip: meta.ip || null,
               user_agent: meta.userAgent.slice(0, 300) || null,
               created_at: nowIso(),
               superseded_by: null,
+              imported: 0,
             })
             .execute();
           await supersede(
@@ -1093,32 +1644,47 @@ export async function decide(
     .selectAll()
     .where('id', '=', id)
     .executeTakeFirstOrThrow();
-  if (principal.type === 'guest' && principal.link) {
-    await logLinkEvent(ctx, principal.link.id, 'decide', {
-      guestId: principal.id,
+  if (t.linkId)
+    await logLinkEvent(ctx, t.linkId, 'decide', {
+      guestId: t.ref.id,
       proofId: proof.id,
       ip: meta.ip,
     });
-  }
+  await noteActivity(ctx, {
+    projectId: proof.project_id,
+    proofId: proof.id,
+    actor,
+    type: 'decision.recorded',
+    data: {
+      decision: input.decision,
+      version: version.number,
+      stage: stage.name,
+      reviewer: t.who.name,
+      onBehalf: !!t.recordedBy,
+    },
+  });
   await runEffects(ctx, r!.proof, r!.effects, {
     actor,
-    actorName: who.name,
+    actorName: t.recordedBy ? `${t.who.name} (recorded by ${t.recordedBy.name})` : t.who.name,
     decision: input.decision,
     versionNumber: version.number,
   });
+  const recorder = t.recordedBy?.name;
   await publishToProof(
     ctx,
     proof,
     'decision.created',
-    { decision: toDecisionRecord(row, true) },
+    { decision: toDecisionRecord(row, true, recorder) },
     {
       // Guests hear only about their own decisions.
       forGuest: (conn) =>
-        conn.guestId === principal.id ? { decision: toDecisionRecord(row, false) } : null,
+        conn.guestId === t.ref.id && t.ref.type === 'guest'
+          ? { decision: toDecisionRecord(row, false, recorder) }
+          : null,
     },
   );
   await publishReview(ctx, proof.id);
-  return toDecisionRecord(row, principal.type === 'user');
+  return toDecisionRecord(row, pa.principal.type === 'user', recorder);
 }
 
 async function snapshotOf(ctx: Ctx, p: Principal) {
@@ -1135,7 +1701,7 @@ export async function unlock(
   reason: string,
   ip: string,
 ) {
-  const r = await applyEvent(
+  await applyEvent(
     ctx,
     pa.proof.id,
     { type: 'unlock' },
@@ -1149,8 +1715,88 @@ export async function unlock(
     metadata: { reason },
     ip,
   });
-  void r;
+  await noteActivity(ctx, {
+    projectId: pa.proof.project_id,
+    proofId: pa.proof.id,
+    actor: { type: 'user', id: user.id },
+    type: 'proof.unlocked',
+    data: { reason },
+  });
   await publishReview(ctx, pa.proof.id);
+}
+
+/** Lock an approved proof by hand (PRD D-12): no comments, versions or decisions until unlocked. */
+export async function lock(
+  ctx: Ctx,
+  pa: ProofAccess,
+  user: { id: string },
+  reason: string,
+  ip: string,
+) {
+  if (!canLock(pa.grant)) throw forbidden('Only project managers can lock a proof');
+  const proof = await ctx.db
+    .selectFrom('proofs')
+    .select(['status', 'locked_at'])
+    .where('id', '=', pa.proof.id)
+    .executeTakeFirstOrThrow();
+  if (proof.status !== 'approved' && proof.status !== 'approved_with_changes')
+    throw conflict('Only approved proofs can be locked');
+  await ctx.db
+    .updateTable('proofs')
+    .set({ locked_at: nowIso(), locked_by: user.id })
+    .where('id', '=', pa.proof.id)
+    .where('locked_at', 'is', null)
+    .execute();
+  await audit(ctx, {
+    actorId: user.id,
+    action: 'proof.lock',
+    targetType: 'proof',
+    targetId: pa.proof.id,
+    metadata: { reason },
+    ip,
+  });
+  await noteActivity(ctx, {
+    projectId: pa.proof.project_id,
+    proofId: pa.proof.id,
+    actor: { type: 'user', id: user.id },
+    type: 'proof.locked',
+    data: { reason },
+  });
+  await publishReview(ctx, pa.proof.id);
+}
+
+/** Truncate an IP address to its network: IPv4 /24, IPv6 /48 (PRD §7 Privacy). */
+export function truncateIp(ip: string) {
+  if (ip.includes(':')) {
+    const v4 = /::ffff:(\d+\.\d+\.\d+)\.\d+$/i.exec(ip);
+    if (v4) return `::ffff:${v4[1]}.0`;
+    const parts = ip.split('::')[0]!.split(':').filter(Boolean).slice(0, 3);
+    return `${parts.join(':')}::`;
+  }
+  const m = /^(\d+\.\d+\.\d+)\.\d+$/.exec(ip);
+  return m ? `${m[1]}.0` : ip;
+}
+
+/**
+ * The other permitted change to the decision record: past the retention period, IP addresses
+ * keep only their network part. Nothing else in a decision row ever changes.
+ */
+export async function truncateIps(ctx: Ctx, olderThan: string) {
+  const rows = await ctx.db
+    .selectFrom('decisions')
+    .select(['id', 'ip'])
+    .where('created_at', '<', olderThan)
+    .where('ip', 'is not', null)
+    .limit(5000)
+    .execute();
+  let n = 0;
+  for (const r of rows) {
+    const t = truncateIp(r.ip!);
+    if (t === r.ip) continue;
+    await ctx.db.updateTable('decisions').set({ ip: t }).where('id', '=', r.id).execute();
+    n++;
+  }
+  return n;
 }
 
 /** A new version on the proof: restart (or continue) the review per the proof's setting. */

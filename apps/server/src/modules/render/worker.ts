@@ -3,7 +3,7 @@
 // a source path, an output directory and limits over IPC. It never touches the database, holds
 // no secrets and starts with an empty environment. Any crash here can't reach the server.
 import type { RenderErrorCode } from '@opensuite/proof-shared';
-import { renderImage } from './renderers/image.js';
+import { renderImage, renderJpegThumb } from './renderers/image.js';
 import { renderMedia } from './renderers/media.js';
 import { renderPdf } from './renderers/pdf.js';
 import { renderPsd } from './renderers/psd.js';
@@ -21,7 +21,8 @@ async function run(job: WorkerJob): Promise<RenderOutput> {
     job.renderer === 'image' ||
     job.renderer === 'svg' ||
     job.renderer === 'psd' ||
-    job.renderer === 'media'
+    job.renderer === 'media' ||
+    job.renderer === 'jpeg'
   ) {
     const sharp = (await import('sharp')).default;
     // One libvips thread per job: the parent runs several jobs side by side.
@@ -47,6 +48,8 @@ async function run(job: WorkerJob): Promise<RenderOutput> {
     case 'media':
       if (!job.ffmpeg) throw new RenderError('needs_ffmpeg');
       return renderMedia(job.src, job.format, job.ffmpeg, job.outDir, progress);
+    case 'jpeg':
+      return renderJpegThumb(job.src, job.outDir);
   }
 }
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // A version's preparation state: icon + text, never color alone (brand principle 3).
-import { AlertCircle, Clock } from 'lucide-react';
+import { AlertCircle, Archive, Clock } from 'lucide-react';
 import type { Version } from '@opensuite/proof-shared';
 import { t } from '../lib/i18n';
 import { useProjects } from '../lib/projects';
@@ -44,6 +44,21 @@ export function RenderState({
           ) : (
             t('Waiting to prepare')
           )}
+        </span>
+      </span>
+    );
+  // Retention removed the previews of an archived project; unarchiving prepares them again.
+  // Nothing to retry here: a manager unarchives the project from its page.
+  if (version.renderStatus === 'purged')
+    return (
+      <span className="render-state" role={live ? 'status' : undefined}>
+        <Archive size={16} strokeWidth={1.75} aria-hidden="true" />
+        <span>
+          {detailed
+            ? t(
+                'Previews were removed because this project is archived. Unarchive it to prepare them again.',
+              )
+            : t('Previews removed (archived)')}
         </span>
       </span>
     );

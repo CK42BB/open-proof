@@ -88,6 +88,9 @@ export function toProject(
     proofCount: c.proofs,
     memberCount: c.members,
     chatConnected: !!row.chat_webhook_url_enc,
+    defaultTemplateId: row.default_template_id,
+    legalHold: !!Number(row.legal_hold),
+    lastActivityAt: row.last_activity_at ?? row.created_at,
   };
 }
 

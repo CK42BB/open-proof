@@ -1,109 +1,138 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // "Send for review" (PRD §10: ≤ 3 clicks from a ready proof): reviewers (people or emails;
-// unknown emails become guests), who decides, a due date, a message. When the server can't send
-// email, the sign-in links come back here to copy by hand.
-import { useMemo, useState } from 'react';
-import { Copy, X } from 'lucide-react';
-import { ruleLabel, type ReviewState, type Rule } from '@opensuite/proof-shared';
+// unknown emails become guests), who decides, a due date, a message. One stage by default; add
+// stages for a multi-step approval (PRD D-3), start from a saved template, or save these stages
+// as one (D-4). "Change stages" edits a running review. When the server can't send email, the
+// sign-in links come back here to copy by hand.
+import { useEffect, useState } from 'react';
+import { Copy, Plus } from 'lucide-react';
+import type { OnNewVersion, ReviewState, WorkflowTemplate } from '@opensuite/proof-shared';
 import { api, errorMessage } from '../lib/api';
 import { useDirectory } from '../lib/directory';
-import { plural, t } from '../lib/i18n';
+import { t } from '../lib/i18n';
 import { useReview } from '../lib/review';
 import { toast, useStore } from '../lib/store';
 import { Alert, Modal } from '../components/ui';
+import {
+  draftsFromReview,
+  draftsFromTemplate,
+  isFixed,
+  newStage,
+  ReviewerPicker,
+  reviewerSpec,
+  RuleFields,
+  stageSpec,
+  stagesProblem,
+  StagesEditor,
+  type Pick,
+  type StageDraft,
+} from './StageEditor';
 
-interface Pick {
-  key: string;
-  userId?: string;
-  email?: string;
-  label: string;
-  decides: boolean;
-}
-
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+type Links = Array<{ email: string; name: string; url: string }>;
 
 export function SendForReview({
   proofId,
   mode,
-  currentRule,
   onClose,
 }: {
   proofId: string;
-  mode: 'send' | 'add';
-  currentRule?: Rule;
+  /** send: set up and start; edit: change the stages of a running review; add: more people. */
+  mode: 'send' | 'add' | 'edit';
   onClose: () => void;
 }) {
+  const review = useReview((s) => s.review);
+  const proof = useReview((s) => s.proof);
+  // The sheet is modal: announcements must come from inside it to be heard.
+  const [spoken, setSpoken] = useState({ text: '', n: 0 });
+  const say = (text: string) => setSpoken((p) => ({ text, n: p.n + 1 }));
+  const [chosenTemplate, setChosenTemplate] = useState('');
   const users = useDirectory((s) => s.users);
   const me = useStore((s) => s.me);
   const emailOn = useStore((s) => s.info?.email ?? false);
+  const [stages, setStages] = useState<StageDraft[]>(() =>
+    review?.stages.length
+      ? // Sending again starts over, so nothing is fixed; changing a running review keeps history.
+        draftsFromReview(review).map((s) => (mode === 'send' ? { ...s, status: undefined } : s))
+      : [newStage(t('Review'))],
+  );
   const [picks, setPicks] = useState<Pick[]>([]);
-  const [query, setQuery] = useState('');
-  const [rule, setRule] = useState<Rule>(currentRule ?? 'all');
-  const [quorum, setQuorum] = useState(2);
   const [due, setDue] = useState('');
   const [message, setMessage] = useState('');
   const [allowDownload, setAllowDownload] = useState(false);
+  const [onNewVersion, setOnNewVersion] = useState<OnNewVersion>(
+    review?.onNewVersion ?? 'restart_stage',
+  );
+  const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
+  const [saveAs, setSaveAs] = useState(false);
+  const [templateName, setTemplateName] = useState('');
+  const [templateScope, setTemplateScope] = useState<'project' | 'org'>('project');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [links, setLinks] = useState<Array<{ email: string; name: string; url: string }> | null>(
-    null,
-  );
+  const [links, setLinks] = useState<Links | null>(null);
+  const multi = stages.length > 1;
+  const started = stages.some(isFixed);
+  const admin = me?.role === 'owner' || me?.role === 'admin';
 
-  const matches = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return [];
-    return Object.values(users)
-      .filter((u) => !u.deactivated && !u.isBot && u.id !== me?.id)
-      .filter((u) => !picks.some((p) => p.userId === u.id))
-      .filter((u) => u.displayName.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
-      .slice(0, 6);
-  }, [query, users, picks, me?.id]);
+  useEffect(() => {
+    if (mode === 'add' || !proof) return;
+    api
+      .get<{ items: WorkflowTemplate[] }>(`/workflow-templates?projectId=${proof.projectId}`)
+      .then((r) => setTemplates(r.items))
+      .catch(() => {});
+  }, [mode, proof]);
 
-  const [active, setActive] = useState(0);
-  const choose = (u: { id: string; displayName: string }) => {
-    setPicks([...picks, { key: u.id, userId: u.id, label: u.displayName, decides: false }]);
-    setQuery('');
-    setActive(0);
+  const applyTemplate = (id: string) => {
+    const tpl = templates.find((x) => x.id === id);
+    if (!tpl) return;
+    // Stages already under way stay; the template's stages replace the rest.
+    setStages([...stages.filter(isFixed), ...draftsFromTemplate(tpl.stages, users)]);
+    setOnNewVersion(tpl.onNewVersion);
+    say(t('Using the template “{name}”', { name: tpl.name }));
   };
 
-  const addEmail = () => {
-    const e = query.trim().toLowerCase();
-    if (!EMAIL.test(e) || picks.some((p) => p.email === e)) return;
-    const known = Object.values(users).find((u) => u.email.toLowerCase() === e);
-    setPicks([
-      ...picks,
-      known
-        ? { key: known.id, userId: known.id, label: known.displayName, decides: false }
-        : { key: e, email: e, label: e, decides: false },
-    ]);
-    setQuery('');
-  };
+  const problem =
+    mode === 'add' ? (picks.length ? null : t('Add someone.')) : stagesProblem(stages);
 
   const submit = async () => {
     setBusy(true);
     setError(null);
-    const reviewers = picks.map((p) => ({
-      ...(p.userId ? { userId: p.userId } : { email: p.email }),
-      role: p.decides ? 'decision_maker' : 'reviewer',
-      allowDownload: !p.userId && allowDownload,
-    }));
     try {
-      const r =
-        mode === 'send'
-          ? await api.post<{ review: ReviewState; links: typeof links }>(
-              `/proofs/${proofId}/review`,
-              {
-                reviewers,
-                rule,
-                quorumN: rule === 'quorum' ? quorum : null,
+      let r: { review: ReviewState; links: Links };
+      if (mode === 'add')
+        r = await api.post(`/proofs/${proofId}/participants`, {
+          reviewers: picks.map((p) => reviewerSpec(p, allowDownload)),
+          message,
+        });
+      else {
+        const body = { onNewVersion, stages: stages.map((s) => stageSpec(s, allowDownload)) };
+        r =
+          mode === 'edit'
+            ? await api.put(`/proofs/${proofId}/workflow`, body)
+            : await api.post(`/proofs/${proofId}/review`, {
+                ...body,
                 dueAt: due ? new Date(due).toISOString() : null,
                 message,
-              },
-            )
-          : await api.post<{ review: ReviewState; links: typeof links }>(
-              `/proofs/${proofId}/participants`,
-              { reviewers, message },
+              });
+        if (saveAs && templateName.trim() && proof)
+          await api
+            .post('/workflow-templates', {
+              name: templateName.trim(),
+              projectId: templateScope === 'org' ? null : proof.projectId,
+              onNewVersion,
+              stages: stages.map((s) => {
+                const { id: _id, ...rest } = stageSpec({ ...s, status: undefined }, allowDownload);
+                return rest;
+              }),
+            })
+            .then(() => toast(t('Saved the template “{name}”', { name: templateName.trim() })))
+            .catch((err) =>
+              toast(
+                t('The review was saved, but not the template: {reason}', {
+                  reason: errorMessage(err),
+                }),
+              ),
             );
+      }
       useReview.getState().setReview(r.review);
       void useReview
         .getState()
@@ -111,7 +140,13 @@ export function SendForReview({
         .catch(() => {});
       if (r.links?.length) setLinks(r.links);
       else {
-        toast(mode === 'send' ? t('Sent for review') : t('Reviewers added'));
+        toast(
+          mode === 'send'
+            ? t('Sent for review')
+            : mode === 'edit'
+              ? t('Review stages saved')
+              : t('Reviewers added'),
+        );
         onClose();
       }
     } catch (err) {
@@ -159,10 +194,17 @@ export function SendForReview({
       </Modal>
     );
 
-  const needsDm = rule === 'decision_maker' && !picks.some((p) => p.decides);
+  const anyGuest = (mode === 'add' ? picks : stages.flatMap((s) => s.picks)).some((p) => p.guest);
+  const first = stages[0]!;
   return (
     <Modal
-      title={mode === 'send' ? t('Send for review') : t('Add reviewers')}
+      title={
+        mode === 'send'
+          ? t('Send for review')
+          : mode === 'edit'
+            ? t('Change review stages')
+            : t('Add reviewers')
+      }
       onClose={onClose}
       footer={
         <>
@@ -172,167 +214,109 @@ export function SendForReview({
           <button
             type="button"
             className="btn btn-primary"
-            disabled={busy || (mode === 'add' && !picks.length) || needsDm}
+            disabled={busy || !!problem}
+            aria-describedby={problem ? 'review-sheet-problem' : undefined}
             onClick={() => void submit()}
           >
-            {mode === 'send' ? t('Send') : t('Add')}
+            {mode === 'send' ? t('Send') : mode === 'edit' ? t('Save') : t('Add')}
           </button>
         </>
       }
     >
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        <span key={spoken.n}>{spoken.text}</span>
+      </div>
       <div className="stack">
-        <div className="stack-tight">
-          <label htmlFor="reviewer-input">{t('Reviewers')}</label>
-          {picks.length > 0 && (
-            <ul className="chips" aria-label={t('Chosen reviewers')}>
-              {picks.map((p) => (
-                <li key={p.key} className="chip">
-                  <span>{p.label}</span>
-                  {!p.userId && <span className="tag tag-guest">{t('Guest')}</span>}
-                  <label className="row small">
-                    <input
-                      type="checkbox"
-                      checked={p.decides}
-                      onChange={(e) =>
-                        setPicks(
-                          picks.map((x) =>
-                            x.key === p.key ? { ...x, decides: e.target.checked } : x,
-                          ),
-                        )
-                      }
-                    />
-                    {t('Decides')}
-                  </label>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    aria-label={t('Remove {name}', { name: p.label })}
-                    onClick={() => setPicks(picks.filter((x) => x.key !== p.key))}
-                  >
-                    <X size={14} strokeWidth={1.75} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <input
-            id="reviewer-input"
-            role="combobox"
-            aria-autocomplete="list"
-            aria-expanded={matches.length > 0}
-            aria-controls={matches.length ? 'reviewer-options' : undefined}
-            aria-activedescendant={matches.length ? `reviewer-opt-${active}` : undefined}
-            aria-describedby="reviewer-hint"
-            autoComplete="off"
-            value={query}
-            placeholder={t('Name or email')}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setActive(0);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowDown' && matches.length) {
-                e.preventDefault();
-                setActive((active + 1) % matches.length);
-              } else if (e.key === 'ArrowUp' && matches.length) {
-                e.preventDefault();
-                setActive((active - 1 + matches.length) % matches.length);
-              } else if (e.key === 'Escape' && query) {
-                // Clear the suggestions, not the whole sheet.
-                e.preventDefault();
-                e.stopPropagation();
-                setQuery('');
-              } else if (e.key === 'Enter' || e.key === ',') {
-                e.preventDefault();
-                const pick = matches[active];
-                if (pick && !EMAIL.test(query.trim())) choose(pick);
-                else addEmail();
-              }
-            }}
-            onBlur={() => EMAIL.test(query.trim()) && addEmail()}
+        {mode === 'add' ? (
+          <ReviewerPicker
+            label={t('Reviewers')}
+            picks={picks}
+            exclude={new Set(review?.participants.map((p) => `${p.person.type}:${p.person.id}`))}
+            onChange={setPicks}
           />
-          <div id="reviewer-hint" className="field-hint">
-            {t(
-              'Pick people from your team, or type any email. People without an account review as guests.',
-            )}
-          </div>
-          <div className="sr-only" aria-live="polite">
-            {query.trim() && !EMAIL.test(query.trim())
-              ? plural(matches.length, '{n} person matches', '{n} people match')
-              : ''}
-          </div>
-          {matches.length > 0 && (
-            <ul
-              id="reviewer-options"
-              role="listbox"
-              className="options"
-              aria-label={t('Matching people')}
-            >
-              {matches.map((u, i) => (
-                <li
-                  key={u.id}
-                  id={`reviewer-opt-${i}`}
-                  role="option"
-                  aria-selected={i === active}
-                  className={i === active ? 'active' : ''}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    choose(u);
-                  }}
-                >
-                  {u.displayName} <span className="muted small">{u.email}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        {mode === 'send' && (
+        ) : (
           <>
-            <label className="stack-tight">
-              {t('Who decides')}
-              <select value={rule} onChange={(e) => setRule(e.target.value as Rule)}>
-                {(['all', 'any', 'decision_maker', 'quorum'] as const).map((r) => (
-                  <option key={r} value={r}>
-                    {r === 'quorum' ? t('A number of approvals') : ruleLabel(r)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {rule === 'quorum' && (
-              <label className="stack-tight">
-                {t('Approvals needed')}
-                <input
-                  type="number"
-                  min={1}
-                  max={100}
-                  value={quorum}
-                  onChange={(e) => setQuorum(Math.max(1, Number(e.target.value) || 1))}
+            {templates.length > 0 && (
+              <div className="row wrap template-pick">
+                <label className="stack-tight grow">
+                  {t('Start from a template (optional)')}
+                  <select
+                    value={chosenTemplate}
+                    onChange={(e) => setChosenTemplate(e.target.value)}
+                  >
+                    <option value="">{t('Choose a template…')}</option>
+                    {templates.map((tpl) => (
+                      <option key={tpl.id} value={tpl.id}>
+                        {tpl.name}
+                        {tpl.scope === 'org' ? '' : ` (${t('this project')})`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={!chosenTemplate}
+                  onClick={() => applyTemplate(chosenTemplate)}
+                >
+                  {t('Use template')}
+                </button>
+              </div>
+            )}
+            {multi || started ? (
+              <StagesEditor stages={stages} onChange={setStages} say={say} />
+            ) : (
+              <>
+                <ReviewerPicker
+                  label={t('Reviewers')}
+                  picks={first.picks}
+                  exclude={new Set()}
+                  onChange={(p) => setStages([{ ...first, picks: p }])}
                 />
+                <RuleFields stage={first} onChange={(s) => setStages([s])} />
+              </>
+            )}
+            {stages.length < 10 && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  const n = stages.length + 1;
+                  setStages([
+                    ...stages.map((s, i) =>
+                      i === 0 && !multi && s.name === t('Review')
+                        ? { ...s, name: t('Internal') }
+                        : s,
+                    ),
+                    newStage(n === 2 ? t('Client') : t('Stage {n}', { n })),
+                  ]);
+                  say(t('Added stage {n}', { n }));
+                }}
+              >
+                <Plus size={16} strokeWidth={1.75} aria-hidden="true" /> {t('Add a stage')}
+              </button>
+            )}
+            {mode === 'send' && (
+              <label className="stack-tight">
+                {multi ? t('First stage due (optional)') : t('Due (optional)')}
+                <input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} />
               </label>
             )}
-            {needsDm && (
-              <p className="field-hint">
-                {t('Tick “Decides” next to the person who makes the decision.')}
-              </p>
-            )}
-            <label className="stack-tight">
-              {t('Due (optional)')}
-              <input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} />
-            </label>
           </>
         )}
-        <label className="stack-tight">
-          {t('Message (optional)')}
-          <textarea
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            rows={3}
-            maxLength={2000}
-            placeholder={t('What changed, and what should they look at?')}
-          />
-        </label>
-        {picks.some((p) => !p.userId) && (
+        {mode !== 'edit' && (
+          <label className="stack-tight">
+            {t('Message (optional)')}
+            <textarea
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              rows={3}
+              maxLength={2000}
+              placeholder={t('What changed, and what should they look at?')}
+            />
+          </label>
+        )}
+        {anyGuest && (
           <label className="row small">
             <input
               type="checkbox"
@@ -342,11 +326,68 @@ export function SendForReview({
             {t('Guests can download the original file')}
           </label>
         )}
-        {!emailOn && picks.some((p) => !p.userId) && (
+        {mode !== 'add' && (
+          <details className="sheet-options">
+            <summary>{t('More options')}</summary>
+            <div className="stack-tight">
+              <label className="stack-tight">
+                {t('When a new version is uploaded')}
+                <select
+                  value={onNewVersion}
+                  onChange={(e) => setOnNewVersion(e.target.value as OnNewVersion)}
+                >
+                  <option value="restart_stage">{t('Ask the current stage again')}</option>
+                  <option value="restart_all">{t('Start again from the first stage')}</option>
+                  <option value="continue">
+                    {t('Carry on (earlier decisions stop counting)')}
+                  </option>
+                </select>
+              </label>
+              <label className="row small">
+                <input
+                  type="checkbox"
+                  checked={saveAs}
+                  onChange={(e) => setSaveAs(e.target.checked)}
+                />
+                {t('Save these stages as a template')}
+              </label>
+              {saveAs && (
+                <div className="row wrap">
+                  <label className="stack-tight grow">
+                    {t('Template name')}
+                    <input
+                      value={templateName}
+                      maxLength={80}
+                      onChange={(e) => setTemplateName(e.target.value)}
+                    />
+                  </label>
+                  {admin && (
+                    <label className="stack-tight">
+                      {t('For')}
+                      <select
+                        value={templateScope}
+                        onChange={(e) => setTemplateScope(e.target.value as 'project' | 'org')}
+                      >
+                        <option value="project">{t('This project')}</option>
+                        <option value="org">{t('Everyone')}</option>
+                      </select>
+                    </label>
+                  )}
+                </div>
+              )}
+            </div>
+          </details>
+        )}
+        {!emailOn && anyGuest && (
           <p className="field-hint">
             {t(
               'Email isn’t set up on this server, so you’ll get a link to send each guest yourself.',
             )}
+          </p>
+        )}
+        {problem && (mode === 'add' ? picks.length > 0 : true) && (
+          <p id="review-sheet-problem" className="field-hint">
+            {problem}
           </p>
         )}
         {error && <Alert kind="error">{error}</Alert>}

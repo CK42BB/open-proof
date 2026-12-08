@@ -209,6 +209,9 @@ export async function proofAccess(
       'projects.created_at as project_created_at',
       'projects.archived_at as project_archived_at',
       'projects.chat_webhook_url_enc as project_chat',
+      'projects.default_template_id as project_template',
+      'projects.legal_hold as project_hold',
+      'projects.last_activity_at as project_activity',
     ])
     .where('proofs.id', '=', proofId)
     .executeTakeFirst();
@@ -222,6 +225,9 @@ export async function proofAccess(
     project_created_at,
     project_archived_at,
     project_chat,
+    project_template,
+    project_hold,
+    project_activity,
     ...proof
   } = row;
   const project: ProjectsTable = {
@@ -234,6 +240,9 @@ export async function proofAccess(
     created_at: project_created_at,
     archived_at: project_archived_at,
     chat_webhook_url_enc: project_chat,
+    default_template_id: project_template,
+    legal_hold: project_hold,
+    last_activity_at: project_activity,
   };
   const rest = await grantFor(ctx, principal, proof, project);
   if (!canViewProof(rest.grant)) throw notFound('Proof');

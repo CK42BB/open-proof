@@ -71,6 +71,9 @@ export function projectRoutes(app: FastifyInstance, ctx: Ctx) {
             created_at: now,
             archived_at: null,
             chat_webhook_url_enc: null,
+            default_template_id: null,
+            legal_hold: 0,
+            last_activity_at: now,
           })
           .execute();
         await trx
@@ -143,12 +146,37 @@ export function projectRoutes(app: FastifyInstance, ctx: Ctx) {
       if (body.name !== undefined) patch.name = body.name;
       if (body.description !== undefined) patch.description = body.description;
       if (body.dueAt !== undefined) patch.due_at = body.dueAt;
+      if (body.defaultTemplateId !== undefined) {
+        if (body.defaultTemplateId) {
+          const t = await ctx.db
+            .selectFrom('workflow_templates')
+            .select('project_id')
+            .where('id', '=', body.defaultTemplateId)
+            .executeTakeFirst();
+          if (!t || (t.project_id && t.project_id !== pc.project.id)) throw notFound('Template');
+        }
+        patch.default_template_id = body.defaultTemplateId;
+      }
+      if (body.legalHold !== undefined) {
+        // Legal hold overrides retention policy: org admins only, and always audited.
+        if (!isAdmin(pc.actor)) throw forbidden('Only org admins can place a legal hold');
+        (patch as Record<string, unknown>).legal_hold = body.legalHold ? 1 : 0;
+        await audit(ctx, {
+          actorId: user.id,
+          action: body.legalHold ? 'project.legal_hold' : 'project.legal_hold_release',
+          targetType: 'project',
+          targetId: pc.project.id,
+          ip,
+        });
+      }
       if (body.archived !== undefined) {
         patch.status = body.archived ? 'archived' : 'active';
         patch.archived_at = body.archived ? nowIso() : null;
       }
       if (Object.keys(patch).length) {
         await ctx.db.updateTable('projects').set(patch).where('id', '=', pc.project.id).execute();
+        // Unarchived: previews that retention removed are prepared again.
+        if (body.archived === false) await restorePurged(ctx, pc.project.id);
         if (body.archived !== undefined)
           await audit(ctx, {
             actorId: user.id,
@@ -172,24 +200,7 @@ export function projectRoutes(app: FastifyInstance, ctx: Ctx) {
       const pc = await projectFor(ctx, user, params.id!);
       if (!canManageProject(pc.actor, pc.access))
         throw forbidden('Only project managers can delete this project');
-      const proofs = await ctx.db
-        .selectFrom('proofs')
-        .select('id')
-        .where('project_id', '=', pc.project.id)
-        .execute();
-      // Tell everyone who could see it before the membership rows disappear.
-      const audience = await projectAudience(ctx, pc.project.id);
-      await ctx.db.deleteFrom('projects').where('id', '=', pc.project.id).execute();
-      for (const p of proofs) await deleteProofFiles(ctx, p.id);
-      await audit(ctx, {
-        actorId: user.id,
-        action: 'project.delete',
-        targetType: 'project',
-        targetId: pc.project.id,
-        metadata: { name: pc.project.name, proofs: proofs.length },
-        ip,
-      });
-      ctx.hub.sendToUsers(audience, 'project.removed', { projectId: pc.project.id });
+      await deleteProject(ctx, pc.project, { actorId: user.id, ip, action: 'project.delete' });
     },
   });
 
@@ -427,4 +438,50 @@ export function projectRoutes(app: FastifyInstance, ctx: Ctx) {
       });
     },
   });
+}
+
+/** Delete a project, its proofs and their files (by a manager, or by retention). */
+export async function deleteProject(
+  ctx: Ctx,
+  project: { id: string; name: string },
+  by: { actorId: string | null; ip: string | null; action: string },
+) {
+  const proofs = await ctx.db
+    .selectFrom('proofs')
+    .select('id')
+    .where('project_id', '=', project.id)
+    .execute();
+  // Tell everyone who could see it before the membership rows disappear.
+  const audience = await projectAudience(ctx, project.id);
+  await ctx.db.deleteFrom('projects').where('id', '=', project.id).execute();
+  for (const p of proofs) await deleteProofFiles(ctx, p.id);
+  await audit(ctx, {
+    actorId: by.actorId,
+    action: by.action,
+    targetType: 'project',
+    targetId: project.id,
+    metadata: { name: project.name, proofs: proofs.length },
+    ip: by.ip,
+  });
+  ctx.hub.sendToUsers(audience, 'project.removed', { projectId: project.id });
+}
+
+/** Versions whose previews retention removed get prepared again. */
+export async function restorePurged(ctx: Ctx, projectId: string) {
+  const versions = await ctx.db
+    .selectFrom('proof_versions')
+    .innerJoin('proofs', 'proofs.id', 'proof_versions.proof_id')
+    .select('proof_versions.id')
+    .where('proofs.project_id', '=', projectId)
+    .where('proof_versions.render_status', '=', 'purged')
+    .execute();
+  for (const v of versions) {
+    await ctx.db
+      .updateTable('proof_versions')
+      .set({ render_status: 'queued' })
+      .where('id', '=', v.id)
+      .execute();
+    await ctx.renders.enqueue(v.id);
+  }
+  if (versions.length) ctx.renders.kick();
 }

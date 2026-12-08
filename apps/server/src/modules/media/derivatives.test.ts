@@ -4,6 +4,7 @@
 // checks them against the plans, and time-anchored comments work on the result.
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { cleanupAbandonedDerivatives } from '../../jobs/retention.js';
 import {
   peaksBucketsPerSecond,
   spritePlan,
@@ -181,6 +182,12 @@ describe('video without server decoders', () => {
   });
 
   it('accepts a full set and becomes ready', async () => {
+    // An attempt that never finished (a closed tab) leaves files behind; cleanup removes them.
+    const abandoned = REV();
+    expect(
+      (await put(ana.client, v1, abandoned, 'poster.webp', await webp(16, 16), 'image/webp'))
+        .status,
+    ).toBe(204);
     const r = await derive(ana.client, v1, 60_100);
     expect(r.status).toBe(200);
     const v = r.body as Version;
@@ -207,6 +214,17 @@ describe('video without server decoders', () => {
     expect(
       (await put(ana.client, v1, REV(), 'poster.webp', await webp(16, 16), 'image/webp')).status,
     ).toBe(409);
+    const keys = async () => {
+      const out: string[] = [];
+      for await (const k of srv.ctx.storage.list(`proofs/${proofId}/`)) out.push(k);
+      return out;
+    };
+    expect((await keys()).some((k) => k.includes(`/${abandoned}/`))).toBe(true);
+    // Earlier tests in this file also left unfinished attempts; only the finished one stays.
+    expect(await cleanupAbandonedDerivatives(srv.ctx)).toBeGreaterThanOrEqual(1);
+    const revs = new Set((await keys()).map((k) => /\/r\/([^/]+)\//.exec(k)?.[1]).filter(Boolean));
+    expect([...revs]).toEqual([/\/r\/([^/]+)\//.exec(v.mediaAssets!.poster!)![1]]);
+    expect((await ana.client.get(v.mediaAssets!.peaks!)).status).toBe(200);
   });
 
   it('anchors comments to frames and checks them', async () => {

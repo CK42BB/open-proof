@@ -7,6 +7,7 @@ import { nameOf } from '../lib/directory';
 import { formatBytes, fullTime, ptToIn, ptToMm, relativeTime } from '../lib/format';
 import { t } from '../lib/i18n';
 import { RenderState } from '../components/RenderState';
+import { ProofLabels } from './ProofLabels';
 
 export function InfoPanel({
   version: v,
@@ -106,6 +107,7 @@ export function InfoPanel({
           <p className="comment-body">{v.note}</p>
         </div>
       )}
+      <ProofLabels />
       <dl className="info-list">
         {rows
           .filter(([, val]) => val)

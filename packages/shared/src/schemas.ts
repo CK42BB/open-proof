@@ -92,6 +92,12 @@ export const UpdateOrgSettingsInput = z
     maxUploadMb: z.number().int().min(1).max(1_048_576),
     confirmOpenComments: z.boolean(),
     privacyNoticeUrl: z.union([z.literal(''), z.url({ protocol: /^https?$/ }).max(2000)]),
+    defaultTemplateId: z.string().min(1).max(64).nullable(),
+    reminders: z.lazy(() => reminderPlan),
+    archiveAfterDays: z.number().int().min(0).max(36_500),
+    purgeRenditionsAfterDays: z.number().int().min(0).max(36_500),
+    deleteArchivedAfterDays: z.number().int().min(0).max(36_500),
+    ipRetentionDays: z.number().int().min(1).max(36_500),
   })
   .partial();
 
@@ -115,6 +121,8 @@ export const UpdateProjectInput = z
     archived: z.boolean(),
     /** OpenChat incoming-webhook URL (org admins only; stored encrypted). Empty clears it. */
     chatWebhookUrl: z.union([z.literal(''), z.url({ protocol: /^https?$/ }).max(2000)]),
+    defaultTemplateId: id.nullable(),
+    legalHold: z.boolean(),
   })
   .partial();
 
@@ -220,6 +228,9 @@ export const ReviewerInput = z
 
 export const SendForReviewInput = z.object({
   reviewers: z.array(ReviewerInput).max(100).default([]),
+  /** Multi-stage reviews: the stages (and their reviewers) replace `reviewers` and `rule`. */
+  stages: z.lazy(() => z.array(StageInput).min(1).max(10)).optional(),
+  onNewVersion: z.lazy(() => onNewVersion).optional(),
   rule: rule.default('all'),
   quorumN: z.number().int().min(1).max(100).nullable().default(null),
   dueAt: isoDate.nullable().default(null),
@@ -249,6 +260,103 @@ export const DecideInput = z.object({
 });
 
 export const UnlockInput = z.object({ reason: z.string().trim().min(1, 'Say why').max(500) });
+export const LockInput = z.object({ reason: z.string().trim().max(500).default('') });
+
+/** A decision received by phone or email, recorded by a producer (PRD D-10). */
+export const OnBehalfInput = z.object({
+  principalType: z.enum(['user', 'guest']),
+  principalId: id,
+  versionId: id,
+  decision,
+  note: z.string().trim().max(4000).default(''),
+  reason: z.string().trim().min(1, 'Say how they told you').max(500),
+  confirmOpenComments: z.number().int().min(0).optional(),
+});
+
+// ----- Multi-stage workflows and templates (M4, PRD D-3, D-4, D-9) -----
+
+const hours = z
+  .number()
+  .int()
+  .min(1)
+  .max(24 * 365);
+export const onNewVersion = z.enum(['restart_stage', 'restart_all', 'continue']);
+export const reminderPlan = z.object({
+  beforeHours: z.array(hours).max(5),
+  atDue: z.boolean(),
+  everyHoursAfter: z
+    .number()
+    .int()
+    .min(0)
+    .max(24 * 30),
+  escalateAfterHours: z
+    .number()
+    .int()
+    .min(0)
+    .max(24 * 90),
+});
+
+export const StageInput = z.object({
+  /** An existing stage of this proof (keeps its history); omit for a new one. */
+  id: id.optional(),
+  name: z.string().trim().min(1, 'Name the stage').max(80),
+  rule: rule.default('all'),
+  quorumN: z.number().int().min(1).max(100).nullable().default(null),
+  deadlineHours: hours.nullable().default(null),
+  autoStart: z.boolean().default(true),
+  lockOnApprove: z.boolean().default(false),
+  reminders: reminderPlan.nullable().default(null),
+  reviewers: z.array(ReviewerInput).max(100).default([]),
+});
+
+/** Set a proof's stages. Finished stages can't change; their reviewers stay. */
+export const SetWorkflowInput = z.object({
+  onNewVersion: onNewVersion.default('restart_stage'),
+  stages: z.array(StageInput).min(1, 'Add a stage').max(10),
+});
+
+export const TemplateInput = z.object({
+  name: z.string().trim().min(1, 'Enter a name').max(80),
+  description: z.string().trim().max(500).default(''),
+  /** Null: an org template (admins). Otherwise a project template (its managers). */
+  projectId: id.nullable().default(null),
+  onNewVersion: onNewVersion.default('restart_stage'),
+  startOnUpload: z.boolean().default(false),
+  stages: z
+    .array(StageInput.omit({ id: true }))
+    .min(1, 'Add a stage')
+    .max(10),
+});
+export const UpdateTemplateInput = TemplateInput.omit({ projectId: true }).partial();
+
+export const ApplyTemplateInput = z.object({ templateId: id });
+
+export const StartStageInput = z.object({
+  dueAt: isoDate.nullable().default(null),
+  message: z.string().trim().max(2000).default(''),
+});
+
+// ----- Labels, activity, search, certificates (M4) -----
+
+export const LabelInput = z.object({
+  name: z.string().trim().min(1, 'Enter a name').max(40),
+  color: annotationColor.refine((c) => c <= 7, 'Pick a color'),
+});
+export const UpdateLabelInput = LabelInput.partial();
+export const SetProofLabelsInput = z.object({ labelIds: z.array(id).max(20) });
+
+export const ActivityQuery = z.object({
+  before: id.optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
+export const SearchQuery = z.object({
+  q: z.string().trim().min(1).max(200),
+  projectId: id.optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+
+export const CertificateQuery = z.object({ versionId: id.optional() });
 
 export const CreateShareLinkInput = z.object({
   targetType: z.enum(['proof', 'folder']),

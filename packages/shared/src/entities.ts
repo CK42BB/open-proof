@@ -2,7 +2,14 @@
 // Wire-format entity types shared by server and clients.
 import type { Shape } from './geometry.js';
 import type { DecideBlocker, ParticipantRole } from './permissions.js';
-import type { Decision, Outcome, Rule, StageStatus } from './workflow.js';
+import type {
+  Decision,
+  OnNewVersion,
+  Outcome,
+  ReminderPlan,
+  Rule,
+  StageStatus,
+} from './workflow.js';
 
 /**
  * Internal account roles. External reviewers are not users: they are a separate
@@ -111,6 +118,17 @@ export interface OrgSettings {
   confirmOpenComments: boolean;
   /** Link to the organization's privacy notice, shown to guests (empty: the built-in text). */
   privacyNoticeUrl: string;
+  /** The org's default workflow template for new proofs (a project's own default wins). */
+  defaultTemplateId: string | null;
+  /** Default reminder schedule for review stages that don't set their own (PRD D-9). */
+  reminders: ReminderPlan;
+  /** Retention (PRD C-3); 0 turns each rule off. */
+  archiveAfterDays: number;
+  purgeRenditionsAfterDays: number;
+  /** Delete archived projects for good after this many days (opt-in; legal hold exempts). */
+  deleteArchivedAfterDays: number;
+  /** IP addresses on decision records are truncated after this many days (PRD §7 Privacy). */
+  ipRetentionDays: number;
 }
 
 export interface ServerInfo {
@@ -154,6 +172,11 @@ export interface Project {
   memberCount: number;
   /** Review events post to an OpenChat channel (the URL itself is never sent back). */
   chatConnected: boolean;
+  /** Workflow template applied to new proofs (null: the org default). */
+  defaultTemplateId: string | null;
+  /** Exempt from retention purges (PRD C-4). */
+  legalHold: boolean;
+  lastActivityAt: string;
 }
 
 export interface ProjectMember {
@@ -177,7 +200,14 @@ export type ProofStatus =
   'draft' | 'in_review' | 'changes_required' | 'approved_with_changes' | 'approved';
 
 export type RenderStatus =
-  'queued' | 'processing' | 'ready' | 'failed' | 'needs_client' | 'needs_binary';
+  | 'queued'
+  | 'processing'
+  | 'ready'
+  | 'failed'
+  | 'needs_client'
+  | 'needs_binary'
+  /** Previews removed by retention (archived project); prepared again on unarchive. */
+  | 'purged';
 
 /** Typed render failures (PRD §8.6). Each has a localized, actionable message in the client. */
 export type RenderErrorCode =
@@ -333,8 +363,16 @@ export interface Proof {
   versionCount: number;
   /** Open threads on the current version that the caller can see. */
   openThreadCount: number;
+  labels: Label[];
   createdAt: string;
   updatedAt: string;
+}
+
+/** Org-defined proof labels (PRD O-4), colored from the annotation palette (1–7). */
+export interface Label {
+  id: string;
+  name: string;
+  color: number;
 }
 
 export type ThreadVisibility = 'everyone' | 'internal';
@@ -431,6 +469,8 @@ export interface Participant {
   /** Guests see this participant (internal people can stay hidden from clients). */
   visibleToGuests: boolean;
   invitedAt: string;
+  /** The review stage this person decides in (0 = first). */
+  stagePosition: number;
   /** Latest decision on the current version in the active (or last) stage. */
   decision: Decision | null;
   decidedAt: string | null;
@@ -447,6 +487,11 @@ export interface ReviewStage {
   startedAt: string | null;
   dueAt: string | null;
   completedAt: string | null;
+  deadlineHours: number | null;
+  autoStart: boolean;
+  lockOnApprove: boolean;
+  /** Null: the org's default reminders. */
+  reminders: ReminderPlan | null;
 }
 
 /** Everything the decision bar and review panel need, filtered for the caller. */
@@ -454,7 +499,11 @@ export interface ReviewState {
   proofId: string;
   status: ProofStatus;
   lockedAt: string | null;
+  /** The active stage, else the last one that ran, else the first. */
   stage: ReviewStage | null;
+  /** Every stage in order (PRD D-3). */
+  stages: ReviewStage[];
+  onNewVersion: OnNewVersion;
   participants: Participant[];
   /** The caller's own position. */
   me: {
@@ -472,6 +521,10 @@ export interface ReviewState {
     canDownload: boolean;
     /** Create share links (view and comment; managers also download and decide). */
     canShare: boolean;
+    /** Record a decision someone gave by phone or email (PRD D-10). */
+    canDecideOnBehalf: boolean;
+    canLock: boolean;
+    canUnlock: boolean;
   };
   /** Open everyone-visible threads on the current version (what the decision guard counts). */
   openThreadCount: number;
@@ -498,6 +551,136 @@ export interface DecisionRecord {
   userAgent: string | null;
   createdAt: string;
   supersededBy: string | null;
+  /** Recorded by someone else on this reviewer's behalf (PRD D-10). */
+  recordedBy: { id: string; name: string } | null;
+  onBehalfReason: string | null;
+  /** Brought in by an importer: historical, not made here (PRD §9). */
+  imported: boolean;
+}
+
+// ----- Workflow templates (PRD D-4) -----
+
+export interface TemplateReviewer {
+  /** An internal person, or an email (guests are created when the template is applied). */
+  userId?: string;
+  email?: string;
+  name?: string;
+  role: ParticipantRole;
+  allowDownload: boolean;
+}
+
+export interface TemplateStage {
+  name: string;
+  rule: Rule;
+  quorumN: number | null;
+  /** Hours from the stage's start to its due date (null: none, or the review's due date). */
+  deadlineHours: number | null;
+  autoStart: boolean;
+  lockOnApprove: boolean;
+  reminders: ReminderPlan | null;
+  reviewers: TemplateReviewer[];
+}
+
+export interface WorkflowTemplate {
+  id: string;
+  name: string;
+  description: string;
+  scope: 'org' | 'project';
+  projectId: string | null;
+  onNewVersion: OnNewVersion;
+  /** Start the review as soon as a new proof's first version is ready. */
+  startOnUpload: boolean;
+  stages: TemplateStage[];
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  /** The caller may change or delete it. */
+  canEdit: boolean;
+}
+
+// ----- Activity (PRD Q-6) -----
+
+export type ActivityType =
+  | 'proof.created'
+  | 'version.uploaded'
+  | 'thread.created'
+  | 'thread.resolved'
+  | 'thread.reopened'
+  | 'review.started'
+  | 'stage.started'
+  | 'stage.completed'
+  | 'stage.skipped'
+  | 'decision.recorded'
+  | 'proof.locked'
+  | 'proof.unlocked'
+  | 'participant.added'
+  | 'participant.removed'
+  | 'share.created'
+  | 'share.revoked'
+  | 'labels.changed'
+  | 'certificate.created'
+  | 'reminder.sent';
+
+export interface ActivityItem {
+  id: string;
+  proofId: string;
+  type: ActivityType;
+  actor: Person | null;
+  /** Type-specific details (version number, stage name, decision, thread number…). */
+  data: Record<string, string | number | boolean | null>;
+  createdAt: string;
+}
+
+// ----- Search (PRD Q-3) -----
+
+export interface SearchHit {
+  kind: 'proof' | 'comment' | 'page';
+  projectId: string;
+  projectName: string;
+  proofId: string;
+  proofName: string;
+  threadId: string | null;
+  threadNumber: number | null;
+  /** PDF page index (0-based, like thread pages) for text found in a document. */
+  page: number | null;
+  versionNumber: number | null;
+  /** Plain text around the match; `marks` are [start, end) ranges of matched words. */
+  snippet: string;
+  marks: Array<[number, number]>;
+}
+
+// ----- Approval certificate (PRD D-8, Appendix A) -----
+
+export interface CertificateRecord {
+  id: string;
+  createdAt: string;
+  createdBy: string;
+  orgName: string;
+  proof: { id: string; name: string; projectName: string; status: ProofStatus };
+  /** The version the certificate covers, or null for the whole proof. */
+  versionId: string | null;
+  versions: Array<{
+    id: string;
+    number: number;
+    originalName: string;
+    size: number;
+    sha256: string;
+    uploadedBy: string;
+    createdAt: string;
+  }>;
+  stages: Array<{
+    name: string;
+    rule: Rule;
+    quorumN: number | null;
+    status: StageStatus;
+    outcome: Outcome | null;
+    startedAt: string | null;
+    completedAt: string | null;
+  }>;
+  decisions: DecisionRecord[];
+  /** SHA-256 of the record as it was when the certificate was made; `matches` compares now. */
+  digest: string;
+  matches: boolean;
 }
 
 export interface ShareLink {
@@ -554,6 +737,7 @@ export type NotificationKind =
   | 'changes_required'
   | 'approved'
   | 'overdue'
+  | 'due_soon'
   | 'access_requested';
 
 export interface Notification {

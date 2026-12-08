@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest';
 import { screenToPage } from '@opensuite/proof-shared';
-import { defaultPair, isMode, mapViewport, pagesFor, swipeKey } from './compare';
+import {
+  defaultPair,
+  focusRect,
+  isMode,
+  mapViewport,
+  modesFor,
+  pagesFor,
+  swipeKey,
+} from './compare';
 
 const view = { w: 800, h: 600 };
 
@@ -82,7 +90,29 @@ describe('swipe and modes', () => {
   });
   it('recognizes modes', () => {
     expect(isMode('swipe')).toBe(true);
+    expect(isMode('difference')).toBe(true);
+    expect(isMode('text')).toBe(true);
     expect(isMode('diff')).toBe(false);
     expect(isMode(null)).toBe(false);
+  });
+  it('offers text changes only when both versions are PDFs', () => {
+    expect(modesFor('pdf', 'pdf')).toContain('text');
+    expect(modesFor('image', 'image')).not.toContain('text');
+    expect(modesFor('pdf', 'image')).not.toContain('text');
+    expect(modesFor('image', 'image')).toContain('difference');
+  });
+});
+
+describe('focusRect', () => {
+  it('centres the rectangle with room around it', () => {
+    const vp = focusRect({ x: 100, y: 200, w: 50, h: 20 }, view, 100);
+    // 50 wide plus 25% each side = 75 → 800 / 75; 20 tall → 30 → 600 / 30. The smaller wins.
+    expect(vp.zoom).toBeCloseTo(800 / 75);
+    const c = screenToPage(vp, { x: 400, y: 300 });
+    expect(c.x).toBeCloseTo(125);
+    expect(c.y).toBeCloseTo(210);
+  });
+  it('never zooms past the cap', () => {
+    expect(focusRect({ x: 0, y: 0, w: 1, h: 1 }, view, 4).zoom).toBe(4);
   });
 });

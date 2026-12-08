@@ -79,6 +79,7 @@ export const api = {
     request<T>('GET', p, undefined, opts),
   post: <T = unknown>(p: string, b: Json = {}) => request<T>('POST', p, b),
   patch: <T = unknown>(p: string, b: Json = {}) => request<T>('PATCH', p, b),
+  put: <T = unknown>(p: string, b: Json = {}) => request<T>('PUT', p, b),
   del: <T = unknown>(p: string) => request<T>('DELETE', p),
   /** A raw request body (files), with its own content type. */
   putRaw: <T = unknown>(p: string, body: Blob | string, type: string) =>

@@ -232,3 +232,25 @@ export function canDeleteCommentAs(
   if (orgAdmin && g.principal === 'user') return true;
   return c.mine && canCommentOn(g, visibility);
 }
+
+// ----- Workflow and compliance (M4) -----
+
+/** Record a decision a reviewer gave by phone or email (PRD D-10): whoever runs the review. */
+export const canDecideOnBehalf = (g: ProofGrant) => canManageReview(g) && !g.locked;
+
+/** Lock an approved proof by hand (D-12); unlocking is canUnlock. Managers only, like unlock. */
+export const canLock = (g: ProofGrant) =>
+  g.principal === 'user' && g.projectRole === 'manager' && !g.archived && !g.locked;
+
+/** The activity timeline and approval certificates show internal detail: internal people only. */
+export const canViewActivity = (g: ProofGrant) => seesInternal(g);
+export const canCertify = (g: ProofGrant) => seesInternal(g);
+
+/** Org templates and labels belong to admins; project templates to the project's managers. */
+export const canManageOrgTemplates = (a: Actor) => isAdmin(a);
+export const canManageLabels = (a: Actor) => isAdmin(a);
+export const canManageProjectTemplates = (a: Actor, p: ProjectAccess) =>
+  !p.archived && canManageProject(a, p);
+
+/** Labelling a proof is editing project content. */
+export const canLabelProof = (a: Actor, p: ProjectAccess) => canEditProjectContent(a, p);

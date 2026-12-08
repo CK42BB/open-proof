@@ -205,3 +205,16 @@
     padding-left: calc(72px + var(--space-3));
   }
 }
+
+/* Due-date reminders: an icon before the title (overdue warns; due soon stays calm). */
+.notif-kind {
+  display: inline-flex;
+  vertical-align: -2px;
+  margin-right: var(--space-1);
+}
+.notif-kind.overdue svg {
+  color: var(--warning);
+}
+.notif-kind.due-soon svg {
+  color: var(--text-soft);
+}

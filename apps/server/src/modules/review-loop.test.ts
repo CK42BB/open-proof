@@ -636,7 +636,7 @@ describe('guest realtime', () => {
 });
 
 describe('decisions are append-only', () => {
-  it('only supersede() updates the decisions table', () => {
+  it('only supersede() and the IP retention rule update the decisions table', () => {
     const root = path.resolve(__dirname, '..');
     const hits: string[] = [];
     const walk = (d: string) => {
@@ -645,13 +645,18 @@ describe('decisions are append-only', () => {
         if (e.isDirectory()) walk(p);
         else if (p.endsWith('.ts') && !p.endsWith('.test.ts')) {
           const src = readFileSync(p, 'utf8');
-          const n = src.split("updateTable('decisions')").length - 1;
-          if (n) hits.push(`${path.relative(root, p)}:${n}`);
+          const parts = src.split("updateTable('decisions')");
+          if (parts.length > 1) hits.push(`${path.relative(root, p)}:${parts.length - 1}`);
+          // Each update may set exactly one permitted column.
+          for (const after of parts.slice(1)) {
+            const set = /\.set\(\{([^}]*)\}\)/.exec(after)?.[1]?.trim() ?? '';
+            expect(['superseded_by: newId', 'ip: t']).toContain(set);
+          }
           if (/deleteFrom\('decisions'\)/.test(src)) hits.push(`${p}: delete`);
         }
       }
     };
     walk(root);
-    expect(hits).toEqual(['modules/workflow/service.ts:1']);
+    expect(hits).toEqual(['modules/workflow/service.ts:2']);
   });
 });

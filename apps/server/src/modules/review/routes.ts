@@ -20,6 +20,8 @@ import {
   type Thread,
   type ThreadVisibility,
 } from '@opensuite/proof-shared';
+import { noteActivity, touchProject } from '../activity/service.js';
+import { indexComment, reindexThreadVisibility } from '../search/service.js';
 import type { Ctx } from '../../context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { ulid } from '../../lib/ids.js';
@@ -179,6 +181,14 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
           proofId: vc.proof.id,
           ip,
         });
+      await indexComment(ctx.db, thread.comments[0]!.id);
+      await noteActivity(ctx, {
+        projectId: vc.proof.project_id,
+        proofId: vc.proof.id,
+        actor: { type: principal.type, id: principal.id },
+        type: 'thread.created',
+        data: { number: thread.number, visibility: body.visibility, version: vc.version.number },
+      });
       await notifyComment(
         vc,
         thread.rootId,
@@ -247,8 +257,18 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
           .set({ visibility: body.visibility, updated_at: nowIso() })
           .where('root_id', '=', tc.thread.root_id)
           .execute();
-      if (body.status !== undefined && body.status !== tc.thread.status)
+      if (body.visibility !== undefined)
+        await reindexThreadVisibility(ctx.db, tc.thread.root_id, body.visibility);
+      if (body.status !== undefined && body.status !== tc.thread.status) {
         await setStatus(ctx, tc.thread.root_id, body.status, user.id);
+        await noteActivity(ctx, {
+          projectId: tc.proof.project_id,
+          proofId: tc.proof.id,
+          actor: { type: 'user', id: user.id },
+          type: body.status === 'resolved' ? 'thread.resolved' : 'thread.reopened',
+          data: { number: tc.thread.number },
+        });
+      }
       if (body.status !== undefined || body.visibility !== undefined) {
         await publishConversation(ctx, tc.proof, tc.thread.root_id, {
           hiddenFromGuests: body.visibility === 'internal' && tc.thread.visibility === 'everyone',
@@ -286,6 +306,8 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
         created_at: nowIso(),
       };
       await ctx.db.insertInto('comments').values(row).execute();
+      await indexComment(ctx.db, row.id);
+      await touchProject(ctx.db, tc.proof.project_id);
       // Replying to a carried placement confirms it: it stops being ghosted.
       if (tc.thread.ghost) {
         await ctx.db
@@ -358,6 +380,7 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
           .where('id', '=', c.id)
           .execute();
       });
+      await indexComment(ctx.db, c.id);
       const comment = toComment({ ...c, body: body.body, edited_at: now });
       await publishToProof(
         ctx,
@@ -399,6 +422,7 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
           .where('id', '=', c.id)
           .execute();
       });
+      await indexComment(ctx.db, c.id);
       if (!mine)
         await audit(ctx, {
           actorId: principal.type === 'user' ? principal.id : null,

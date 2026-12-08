@@ -34,9 +34,14 @@ import { notificationRoutes } from './modules/notifications/routes.js';
 import { sharingRoutes } from './modules/sharing/routes.js';
 import { workflowRoutes } from './modules/workflow/routes.js';
 import { mediaRoutes } from './modules/media/routes.js';
+import { certificateRoutes } from './modules/certificates/routes.js';
+import { labelRoutes } from './modules/labels/routes.js';
+import { searchRoutes } from './modules/search/routes.js';
+import { templateRoutes } from './modules/templates/routes.js';
 import { versionReady } from './modules/workflow/service.js';
 import { createRequire } from 'node:module';
 import { Tasks } from './lib/tasks.js';
+import { metricsText } from './lib/metrics.js';
 
 export interface BuiltApp {
   app: FastifyInstance;
@@ -118,7 +123,7 @@ export async function buildApp(
   await app.register(websocket, { options: { maxPayload: 256 * 1024 } });
   await app.register(rateLimit, {
     global: true,
-    max: 600,
+    max: config.rateLimitPerMinute,
     timeWindow: '1 minute',
     // Some transports (injected test requests, unix sockets) have no client IP.
     keyGenerator: (req) => req.ip ?? req.socket?.remoteAddress ?? 'unknown',
@@ -172,6 +177,16 @@ export async function buildApp(
     }
   });
 
+  // Off unless the operator turns it on; a plain 404 then, not the web app.
+  app.get('/metrics', { config: { rateLimit: false } }, async (req, reply) => {
+    if (!config.metrics) return reply.code(404).send({ error: 'not_found' });
+    const token = config.metrics.token;
+    if (token && req.headers.authorization !== `Bearer ${token}`)
+      return reply.code(401).send({ error: 'unauthorized' });
+    reply.header('Content-Type', 'text/plain; version=0.0.4');
+    return metricsText(ctx);
+  });
+
   await app.register(
     async (api) => {
       // Authenticate every API request, and require the CSRF header for cookie sessions.
@@ -199,6 +214,10 @@ export async function buildApp(
       reviewRoutes(api, ctx);
       workflowRoutes(api, ctx);
       mediaRoutes(api, ctx);
+      templateRoutes(api, ctx);
+      labelRoutes(api, ctx);
+      searchRoutes(api, ctx);
+      certificateRoutes(api, ctx);
       sharingRoutes(api, ctx);
       notificationRoutes(api, ctx);
       const spec = buildOpenApi(ctx.routeDocs, config.publicUrl);

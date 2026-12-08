@@ -34,7 +34,14 @@ export type Format =
   | 'unknown';
 
 /** Which renderer handles a format in this release. Others are rejected with guidance. */
-export type RendererKind = 'image' | 'svg' | 'pdf' | 'psd' | 'media';
+export type RendererKind =
+  | 'image'
+  | 'svg'
+  | 'pdf'
+  | 'psd'
+  | 'media'
+  /** Not for uploads: turns one of our own thumbnails into a JPEG (approval certificates). */
+  | 'jpeg';
 
 const RENDERERS: Partial<Record<Format, RendererKind>> = {
   png: 'image',

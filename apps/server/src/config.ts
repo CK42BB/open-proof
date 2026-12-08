@@ -44,11 +44,17 @@ const ProductEnv = z.object({
   SOURCE_URL: z.string().default(product.sourceUrl),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   MAX_UPLOAD_MB: z.coerce.number().int().positive().default(5120),
+  /** General requests per minute per client address (sign-in and other sensitive routes keep
+   *  their own, stricter limits). */
+  RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(60).max(1_000_000).default(600),
   TRUST_PROXY: bool,
   /** Host names that may resolve to private addresses for outbound posts (e.g. a local Chat). */
   OUTBOUND_PRIVATE_HOSTS: list,
   /** Web Push sends through browser vendors' push services: on only when an operator says so. */
   WEB_PUSH: bool,
+  /** Prometheus /metrics (off by default); with a token, scrapers send it as a bearer token. */
+  METRICS: bool,
+  METRICS_TOKEN: opt,
   WEB_DIR: opt,
   WEB_DIST: opt,
   /** Separate origin for user content (PRD §8.1). Required for HTML5 packages (F-10). */
@@ -119,9 +125,11 @@ export interface Config {
   sourceUrl: string;
   logLevel: string;
   maxUploadMb: number;
+  rateLimitPerMinute: number;
   trustProxy: boolean;
   outboundPrivateHosts: string[];
   webPush: boolean;
+  metrics: null | { token: string | null };
   webDir: string | null;
   contentUrl: string | null;
   /** Finished files (originals and renditions) when S3 isn't configured. */
@@ -270,9 +278,11 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     sourceUrl: pe.SOURCE_URL,
     logLevel: pe.LOG_LEVEL,
     maxUploadMb: pe.MAX_UPLOAD_MB,
+    rateLimitPerMinute: pe.RATE_LIMIT_PER_MINUTE,
     trustProxy: pe.TRUST_PROXY,
     outboundPrivateHosts: pe.OUTBOUND_PRIVATE_HOSTS.map((h) => h.toLowerCase()),
     webPush: pe.WEB_PUSH,
+    metrics: pe.METRICS ? { token: pe.METRICS_TOKEN ?? null } : null,
     webDir,
     contentUrl,
     filesDir: path.join(dataDir, 'files'),

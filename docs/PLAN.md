@@ -4,7 +4,7 @@ This page explains how OpenProof gets built: how the repository is laid out, wha
 
 |               |                                                                  |
 | ------------- | ---------------------------------------------------------------- |
-| **Status**    | Active: M0 and M1 done                                           |
+| **Status**    | Active: M0–M4 done                                               |
 | **Date**      | 2026-12-01                                                       |
 | **Repo**      | `github.com/CK42BB/open-proof` (standalone, AGPL-3.0-only)       |
 | **Reference** | OpenChat (`github.com/CK42BB/open-chat`, formerly OpenCorpoChat) |

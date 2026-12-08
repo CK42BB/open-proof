@@ -176,6 +176,33 @@ try {
   await page.locator('canvas').first().waitFor();
   await shot(page, 'compare');
 
+  // M4: the difference view lists what changed between v1 and v2.
+  await page.getByRole('radio', { name: 'Difference' }).click();
+  await page.getByRole('complementary', { name: 'Difference' }).waitFor();
+  await page
+    .getByText(/changed\.$/)
+    .first()
+    .waitFor({ timeout: 30_000 });
+  await sleep(500);
+  await shot(page, 'compare-difference');
+  const proofUrl = page.url().replace(/\/compare.*$/, '');
+
+  // M4: search across names, comments and PDF text, and the quick switcher.
+  await page.goto(`${base}/search?q=headline`);
+  await page.locator('mark').first().waitFor();
+  await shot(page, 'search');
+  await page.goto(`${base}/`);
+  await page.getByRole('heading', { name: 'Projects', level: 1 }).waitFor();
+  await page.keyboard.press('ControlOrMeta+k');
+  const switcher = page.getByRole('dialog');
+  await switcher.getByRole('combobox').fill('menu');
+  await switcher.getByRole('option').first().waitFor();
+  await sleep(400);
+  await shot(page, 'switcher');
+  await page.keyboard.press('Escape');
+  await page.goto(proofUrl);
+  await page.locator('.stage').waitFor();
+
   // A guest on a phone: invite someone and follow the link from their email.
   const proofId = new URL(page.url()).pathname.split('/')[2];
   const r = await page.request.post(`${base}/api/v1/proofs/${proofId}/participants`, {

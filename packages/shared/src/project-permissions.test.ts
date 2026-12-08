@@ -10,6 +10,10 @@ import {
   canEditComment,
   canEditProjectContent,
   canEditThread,
+  canLabelProof,
+  canManageLabels,
+  canManageOrgTemplates,
+  canManageProjectTemplates,
   canManageProject,
   canViewProject,
   projectRoleOf,
@@ -104,5 +108,25 @@ describe('comments and threads', () => {
     expect(canCarryForward(member, { uploadedBy: 'o' }, as('contributor'))).toBe(false);
     expect(canCarryForward(member, { uploadedBy: 'o' }, as('manager'))).toBe(true);
     expect(canCarryForward(member, { uploadedBy: 'm' }, as('viewer'))).toBe(false);
+  });
+});
+
+describe('templates and labels', () => {
+  it('org templates and labels are for admins', () => {
+    expect(canManageOrgTemplates(admin)).toBe(true);
+    expect(canManageOrgTemplates(member)).toBe(false);
+    expect(canManageLabels(admin)).toBe(true);
+    expect(canManageLabels(member)).toBe(false);
+  });
+
+  it('project templates are for managers of active projects', () => {
+    expect(canManageProjectTemplates(member, as('manager'))).toBe(true);
+    expect(canManageProjectTemplates(member, as('manager', true))).toBe(false);
+    expect(canManageProjectTemplates(member, as('contributor'))).toBe(false);
+  });
+
+  it('contributors label proofs', () => {
+    expect(canLabelProof(member, as('contributor'))).toBe(true);
+    expect(canLabelProof(member, as('viewer'))).toBe(false);
   });
 });

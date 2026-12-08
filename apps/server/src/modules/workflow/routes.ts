@@ -1,15 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Review, participants, decisions and My reviews (PRD D-1, D-2, D-7, D-11, S-1, Q-1).
+// Review, participants, decisions and My reviews (PRD D-1, D-2, D-7, D-11, S-1, Q-1), plus
+// multi-stage workflows, on-behalf decisions, locks and the activity timeline (M4: D-3, D-10, D-12,
+// Q-6).
 import type { FastifyInstance } from 'fastify';
 import {
+  ActivityQuery,
   AddParticipantsInput,
   canManageReview,
   canUnlock,
+  canViewActivity,
   DecideInput,
+  LockInput,
+  OnBehalfInput,
+  SetWorkflowInput,
+  StartStageInput,
   SendForReviewInput,
   seesInternal,
   UnlockInput,
   UpdateParticipantInput,
+  type ActivityItem,
   type DecisionRecord,
   type MyReview,
   type Person,
@@ -22,14 +31,21 @@ import { route } from '../../lib/route.js';
 import { nowIso } from '../../lib/time.js';
 import { proofAccess, type ProofAccess } from '../proofs/access.js';
 import { toProofs } from '../proofs/service.js';
+import { listActivity } from '../activity/service.js';
 import {
   addParticipants,
   decide,
+  decideOnBehalf,
   decisionRecords,
+  lock,
+  skipStage,
+  startStage,
+  updateWorkflow,
   personFor,
   removeParticipant,
   reviewState,
   sendForReview,
+  toStage,
   unlock,
   updateParticipant,
 } from './service.js';
@@ -236,6 +252,105 @@ export function workflowRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   route(app, ctx, {
+    method: 'PUT',
+    url: '/proofs/:id/workflow',
+    summary:
+      'Set the review stages (each with reviewers, rule, deadline, auto-start, lock on approval, reminders). Started stages stay in place',
+    tags: ['review'],
+    body: SetWorkflowInput,
+    handler: async ({ params, body, user, principal }) => {
+      const pa = await proofAccess(ctx, principal, params.id!);
+      requireManage(pa);
+      const r = await updateWorkflow(ctx, pa, { id: user.id, name: user.display_name }, body);
+      return {
+        review: await reviewState(ctx, await proofAccess(ctx, principal, pa.proof.id)),
+        links: r.links,
+      };
+    },
+  });
+
+  route(app, ctx, {
+    method: 'POST',
+    url: '/proofs/:id/stages/:stageId/start',
+    summary: 'Start a stage that waits for its owner (earlier stages must be approved or skipped)',
+    tags: ['review'],
+    body: StartStageInput,
+    handler: async ({ params, body, user, principal }) => {
+      const pa = await proofAccess(ctx, principal, params.id!);
+      requireManage(pa);
+      const r = await startStage(
+        ctx,
+        pa,
+        { id: user.id, name: user.display_name },
+        params.stageId!,
+        body,
+      );
+      return {
+        review: await reviewState(ctx, await proofAccess(ctx, principal, pa.proof.id)),
+        links: r.links,
+      };
+    },
+  });
+
+  route(app, ctx, {
+    method: 'POST',
+    url: '/proofs/:id/stages/:stageId/skip',
+    summary: 'Skip a stage that is running or waiting; the next one starts if it auto-starts',
+    tags: ['review'],
+    handler: async ({ params, user, principal }): Promise<ReviewState> => {
+      const pa = await proofAccess(ctx, principal, params.id!);
+      requireManage(pa);
+      await skipStage(ctx, pa, { id: user.id, name: user.display_name }, params.stageId!);
+      return reviewState(ctx, await proofAccess(ctx, principal, pa.proof.id));
+    },
+  });
+
+  route(app, ctx, {
+    method: 'POST',
+    url: '/proofs/:id/decisions/on-behalf',
+    summary:
+      'Record a decision a reviewer gave by phone or email; the record says who recorded it and why',
+    tags: ['review'],
+    body: OnBehalfInput,
+    rateLimit: { max: 30, timeWindow: '1 minute' },
+    handler: async ({ params, body, user, principal, req, ip }): Promise<DecisionRecord> => {
+      const pa = await proofAccess(ctx, principal, params.id!);
+      return decideOnBehalf(ctx, pa, { id: user.id, name: user.display_name }, body, {
+        ip,
+        userAgent: String(req.headers['user-agent'] ?? ''),
+      });
+    },
+  });
+
+  route(app, ctx, {
+    method: 'POST',
+    url: '/proofs/:id/lock',
+    summary:
+      'Lock an approved proof: no comments, versions or decisions until a manager unlocks it',
+    tags: ['review'],
+    body: LockInput,
+    handler: async ({ params, body, user, principal, ip }): Promise<ReviewState> => {
+      const pa = await proofAccess(ctx, principal, params.id!);
+      await lock(ctx, pa, user, body.reason, ip);
+      return reviewState(ctx, await proofAccess(ctx, principal, pa.proof.id));
+    },
+  });
+
+  route(app, ctx, {
+    method: 'GET',
+    url: '/proofs/:id/activity',
+    summary:
+      'The proof’s activity timeline, newest first: uploads, comments, stages, decisions, locks, shares, labels',
+    tags: ['review'],
+    query: ActivityQuery,
+    handler: async ({ params, query, principal }): Promise<{ items: ActivityItem[] }> => {
+      const pa = await proofAccess(ctx, principal, params.id!);
+      if (!canViewActivity(pa.grant)) throw notFound('Proof');
+      return { items: await listActivity(ctx, pa, query) };
+    },
+  });
+
+  route(app, ctx, {
     method: 'GET',
     url: '/me/reviews',
     summary: 'My reviews: proofs waiting for your decision, overdue first, then by due date',
@@ -262,6 +377,11 @@ export function workflowRoutes(app: FastifyInstance, ctx: Ctx) {
           'st.started_at as stage_started',
           'st.due_at as stage_due',
           'st.completed_at as stage_completed',
+          'st.deadline_hours as stage_deadline_hours',
+          'st.auto_start as stage_auto_start',
+          'st.lock_on_approve as stage_lock',
+          'st.reminders_json as stage_reminders',
+          'st.reminders_sent_json as stage_sent',
         ])
         .where('pt.principal_type', '=', 'user')
         .where('pt.principal_id', '=', user.id)
@@ -303,6 +423,11 @@ export function workflowRoutes(app: FastifyInstance, ctx: Ctx) {
                 stage_started: _st,
                 stage_due: _sd,
                 stage_completed: _sc,
+                stage_deadline_hours: _sdh,
+                stage_auto_start: _sas,
+                stage_lock: _sl,
+                stage_reminders: _srm,
+                stage_sent: _sst,
                 ...p
               }) => p,
             ),
@@ -315,18 +440,24 @@ export function workflowRoutes(app: FastifyInstance, ctx: Ctx) {
         projectName: r.project_name,
         role: r.my_role as MyReview['role'],
         overdue: !!r.stage_due && r.stage_due < now,
-        stage: {
+        stage: toStage({
           id: r.stage_id,
+          proof_id: r.id,
           position: r.stage_position,
           name: r.stage_name,
-          rule: r.stage_rule as MyReview['stage']['rule'],
-          quorumN: r.stage_quorum,
-          status: r.stage_status as MyReview['stage']['status'],
-          outcome: r.stage_outcome as MyReview['stage']['outcome'],
-          startedAt: r.stage_started,
-          dueAt: r.stage_due,
-          completedAt: r.stage_completed,
-        },
+          rule: r.stage_rule,
+          quorum_n: r.stage_quorum,
+          status: r.stage_status,
+          outcome: r.stage_outcome,
+          started_at: r.stage_started,
+          due_at: r.stage_due,
+          completed_at: r.stage_completed,
+          deadline_hours: r.stage_deadline_hours,
+          auto_start: r.stage_auto_start,
+          lock_on_approve: r.stage_lock,
+          reminders_json: r.stage_reminders,
+          reminders_sent_json: r.stage_sent,
+        }),
       }));
       // Overdue first, then by due date (no date last), then oldest request first.
       items.sort((a, b) => {

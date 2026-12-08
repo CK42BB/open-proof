@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Search, labels and retention in the web app (milestone M4):
+  - **Quick switcher:** Ctrl/⌘-K on every page (and a search button in the menu) finds projects by name and proofs, comments and PDF text as you type; Enter opens the result, a comment with its conversation selected, PDF text on its page. Listed under `?`.
+  - **Search page** (`/search`): up to 50 results with kind, project › proof, version, page or comment number, matching words highlighted, and a project filter.
+  - **Labels:** admins create, rename, recolor and delete them (Administration → Labels); proof cards show them (dot and name), project pages filter by them, and the file information panel lets contributors set them.
+  - **Certificate verification page** (`/verify/<id>`): the live record (versions with SHA-256, stages, decisions including on-behalf and imported ones) and whether it still matches the certificate, with the PDF to download.
+  - **Administration → Reviews:** the default workflow template, default reminders, and the list of workflow templates (start on upload, delete). **Administration → Retention:** auto-archive, preview removal, deletion of archived projects (confirmed) and IP shortening.
+  - **Project settings:** the project's default workflow template and, for org admins, legal hold.
+  - Previews removed by retention and "due soon" reminders have their own icon and wording.
+
+- Backups and data portability (milestone M4):
+  - `oproof backup --out FILE [--no-renditions]`: the whole instance (every table as JSON Lines, every stored file) in one `.tar.gz` from a consistent snapshot, while the server runs. Independent of the database, with a manifest and `SHA256SUMS`. Previews can be left out; they're a cache. The generated secret is included, with a warning.
+  - `oproof restore FILE [--force]`: into an empty instance only (`--force` erases it first); checks every checksum first, refuses backups from newer versions, restores older backups into newer builds, and moves SQLite to PostgreSQL and back.
+  - `oproof export --out FILE [--project ID]...` and `oproof import FILE`: projects with originals, comments, review stages and decision records in a documented neutral format ([export format](docs/export-format.md)), with no passwords, tokens, sessions or share links. People are matched by email; unknown people become deactivated accounts. Decision records re-import identically.
+  - An admin checklist in the admin guide, and `scripts/admin-checklist.sh`, which CI runs against the Docker image.
+
+- Compare (milestone M4):
+  - **Difference** mode: a per-pixel heatmap of what changed between two versions of an image or PDF page, computed in the browser at preview resolution (in a worker), with a sensitivity control, a plain-language summary announced to screen readers, and a list of changed areas that zooms to each one.
+  - **Text changes** mode for PDFs: a word-by-word comparison of each page's text, with removed words struck through on the older version, added words underlined on the newer one, and a list of changes per page, including added and removed pages.
 - Video, audio and PSD review (milestone M3):
   - Video (MP4, MOV, M4V, WebM) and audio (MP3, M4A, AAC, WAV, OGG, Opus, FLAC). Browsers decode; the uploader's browser prepares the poster, scrub thumbnails, waveform and metadata (ADR 0008). An optional, admin-supplied ffmpeg (`OPROOF_FFMPEG_PATH`) prepares them on the server instead and makes VP9/Opus WebM copies of formats browsers can't play.
   - Frame-accurate playback (requestVideoFrameCallback), comments on a frame or a range, shapes that belong to their frame, rational frame rates, SMPTE timecode with drop-frame from the file's timecode track, J/K/L shuttle, frame steps, in/out loop, timeline markers and scrub thumbnails, zoomable audio waveform, a time display preference.

@@ -8,6 +8,20 @@ This page shows how to review files in OpenProof: find your work, comment on it,
 
 If a project is missing, ask its manager to add you. Organization owners and admins can open every project.
 
+### Quick switcher
+
+Press **Ctrl+K** (**⌘K** on a Mac) anywhere, or select the search icon at the top of the menu. Type part of a project's name, a proof's name, words from a comment or text inside a PDF. Use the up and down arrows to choose and Enter to open; Esc closes it and takes you back where you were. A comment opens its proof with the conversation selected; PDF text opens the right page.
+
+### Search
+
+**Search** in the menu (or **See all results** in the quick switcher) shows up to 50 matches, best first: proof names and descriptions, comments and PDF text. Each result says what it is, where it is (project › proof, version, page or comment number) and shows the matching words highlighted. Pick a project to search only there. Search covers projects you belong to and reviews you take part in; internal comments only show up for your team.
+
+### Labels
+
+Labels such as "Print" or "Needs legal" sort proofs across projects. They show on proof cards as a colored dot and the label's name. In a project, **Filter by label** shows only the proofs in this folder with that label.
+
+To label a proof, open it, select **File information** (the "i" button) and then **Change labels**. Anyone who can upload to the project can label its proofs. Admins create the labels themselves in **Administration → Labels**.
+
 ## Upload files
 
 In a project, use **Upload files**, drag files onto the page, or paste them. Each file becomes a proof. You can upload JPEG, PNG, WebP, GIF, TIFF, AVIF, SVG and PDF files, .ai files saved with PDF compatibility, Photoshop files (.psd, .psb), video (MP4, MOV, M4V, WebM) and audio (MP3, M4A, AAC, WAV, OGG, Opus, FLAC).
@@ -80,6 +94,16 @@ Project managers can send any proof for review; contributors can send the proofs
 
 If your server can't send email, OpenProof shows a link for each guest to send yourself. People who open those links confirm their email with a code before they decide.
 
+### Stages
+
+Most reviews have one stage. For a multi-step approval (say **Internal**, then **Client**, then **Legal**), select **Add a stage** in the review sheet. Each stage has its own reviewers and its own rule; each person reviews in one stage. Later stages can have a deadline (hours after they start), and can start on their own when the stage before is approved, or wait until you select **Start** in the **Review** panel. Tick **Lock the proof once it's approved** on the last stage to stop changes after the final approval.
+
+The **Review** panel lists the stages with where each one stands. While a review runs, **Change stages** lets you change the running stage's reviewers, rule and deadline and the stages still to come; **Skip** passes over a stage.
+
+**Templates:** choose **Start from a template** to reuse a saved set of stages and reviewers, or open **More options → Save these stages as a template**. Project managers save templates for their project; admins can save them for everyone. A project (or the whole organization) can have a default template, applied to every new proof, and a template can start the review as soon as a file is uploaded. **More options** also sets what happens when a new version arrives: ask the current stage again (the default), start again from the first stage, or carry on.
+
+**Reminders:** reviewers who haven't decided get a reminder a day before the due date, on the day, and every two days after it; if a stage is three days late, the proof's owner and the project's managers hear about it. Admins can change this schedule.
+
 ## Decisions
 
 Reviewers see **Your decision on v3** under the artwork, with four choices: **Approved**, **Approved with changes**, **Changes required** and **Not relevant** (you're not the right person; you're left out of the count). Add a note if you like. You can change your decision while the review is open; the earlier one stays in the record, marked as replaced.
@@ -92,7 +116,22 @@ The proof's status follows from the decisions: **In review**, **Changes required
 
 **New versions:** uploading a new version reopens the review on it, including after an approval, because an approval covers the version it was given on. Reviewers are asked again.
 
-**Locked proofs** (approved and locked) can't take comments, versions or decisions. Project managers can unlock them with a reason, which is kept in the audit log.
+**Decisions given by phone or email:** if a reviewer tells you their decision outside OpenProof, select the phone button next to their name in the **Review** panel and record it, saying how they told you. The record shows the decision as theirs, _recorded by_ you, with your reason.
+
+**Locked proofs** (approved and locked) can't take comments, versions or decisions. A stage can lock the proof when it approves it, and project managers can **Lock** an approved proof themselves. Project managers can unlock it with a reason. Both are kept in the audit log.
+
+**Approval certificate:** **Review → Make certificate** downloads a PDF with every decision, the stages, each version's SHA-256 fingerprint and a thumbnail. Its footer has a link (**Check** in the panel) that shows the live record and says whether it still matches the certificate. Choose **Version N only** to cover just the current version. The certificate records decisions made in OpenProof; it is not an electronic signature.
+
+**Activity** at the bottom of the **Review** panel lists everything that happened to the proof: uploads, comments, stages, decisions, locks, share links, labels and reminders. Guests don't see it.
+
+## Verify an approval certificate
+
+An approval certificate is a PDF of a proof's decisions, stages and version fingerprints (SHA-256). Its footer links to a verification page, `/verify/<certificate id>`. Open it while signed in to see the live record and one of two results:
+
+- **This certificate matches the live record:** nothing on the record changed since the PDF was made.
+- **The record has changed since this certificate was made:** a decision, a stage or a version was added or changed later. The page shows the record as it is now; the PDF shows it as it was.
+
+Decisions recorded on someone's behalf say who recorded them and why; decisions brought in by an import are marked **Imported**. You can download the PDF again from the page. If the page says the certificate wasn't found, check the link, or ask the proof's owner to add you to the project.
 
 ## Share links
 
@@ -107,8 +146,15 @@ With two or more versions, **Compare** shows them together:
 - **Side by side:** zoom and move one, and the other follows.
 - **Overlay:** the newer version over the older one, with an opacity slider.
 - **Swipe:** drag the divider (or use the arrow keys on it) to reveal one version over the other.
+- **Difference:** the newer version in dark gray, with every pixel that changed in a bright highlight. The panel says how much changed ("About 3% of the image changed") and lists each changed area with where it is. Select an area in the list to zoom to it; numbered outlines on the image match the list. Move **Sensitivity** down to ignore faint changes, such as slight color shifts, or up to catch them. Images, PDF pages and video poster frames work.
+- **Text changes** (PDFs): compares the words on each page. Removed words are struck through on the older version, added words are underlined on the newer one, and the list names every change, for example _Page 2: "Spring" changed to "Summer"_. Select a change to go to its page and zoom to it. Pages that were added or removed are listed too.
 
 Pick the versions with the A and B menus. PDF pages turn together.
+
+Good to know:
+
+- Difference works on the previews, so it sees what you see on screen, not the full-resolution file. When the two versions are different sizes, the older one is scaled to match the newer one first, and the panel says so; expect some highlight along edges in that case.
+- Text changes compare page 1 with page 1, page 2 with page 2, and so on. If a page was inserted, the pages after it show as changed. Scanned PDFs have no text to compare; use Difference instead. Up to 100 pages and 5,000 words per page are compared, and the panel says when it stopped short.
 
 ## Notifications and My reviews
 
@@ -132,4 +178,4 @@ Guests see the comments meant for them, never the team's internal notes. Downloa
 
 ## Shortcuts
 
-Press `?` in the viewer for the full list. Single-key shortcuts can be turned off there. On video and audio, J/K/L control playback, so `[` and `]` move between comments instead of J and K.
+Press **Ctrl+K** (**⌘K** on a Mac) anywhere to open the quick switcher. Press `?` on any page for the shortcuts that work there; in the viewer, `?` shows the full list. Single-key shortcuts can be turned off there. On video and audio, J/K/L control playback, so `[` and `]` move between comments instead of J and K.

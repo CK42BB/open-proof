@@ -30,6 +30,9 @@ import {
   Switch,
   useTitle,
 } from '../components/ui';
+import { LoadError, useLoad } from './common';
+import { LabelsAdmin } from './LabelsAdmin';
+import { RetentionAdmin, ReviewsAdmin } from './ReviewsAdmin';
 
 export function AdminPage() {
   const me = useStore((s) => s.me)!;
@@ -58,6 +61,15 @@ export function AdminPage() {
         <NavLink to="/admin/organization" className={tab}>
           {t('Organization')}
         </NavLink>
+        <NavLink to="/admin/labels" className={tab}>
+          {t('Labels')}
+        </NavLink>
+        <NavLink to="/admin/reviews" className={tab}>
+          {t('Reviews')}
+        </NavLink>
+        <NavLink to="/admin/retention" className={tab}>
+          {t('Retention')}
+        </NavLink>
         <NavLink to="/admin/audit" className={tab}>
           {t('Audit log')}
         </NavLink>
@@ -67,32 +79,12 @@ export function AdminPage() {
         <Route path="people" element={<People />} />
         <Route path="invites" element={<Invites />} />
         <Route path="organization" element={<Organization />} />
+        <Route path="labels" element={<LabelsAdmin />} />
+        <Route path="reviews" element={<ReviewsAdmin />} />
+        <Route path="retention" element={<RetentionAdmin />} />
         <Route path="audit" element={<Audit />} />
       </Routes>
     </div>
-  );
-}
-
-/** Load-once helper with loading and error states. */
-function useLoad<T>(path: string) {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const reload = useCallback(() => {
-    setError(null);
-    api.get<T>(path).then(setData, (e: Error) => setError(e.message));
-  }, [path]);
-  useEffect(reload, [reload]);
-  return { data, setData, error, reload };
-}
-
-function LoadError({ message, retry }: { message: string; retry: () => void }) {
-  return (
-    <Alert kind="error">
-      {message}{' '}
-      <button type="button" className="link-btn" onClick={retry}>
-        {t('Try again')}
-      </button>
-    </Alert>
   );
 }
 

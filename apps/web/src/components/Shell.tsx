@@ -3,13 +3,15 @@
 // suite product (brand/CLAUDE.brand.md §4). On narrow screens the nav becomes a top bar.
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { ClipboardCheck, FolderOpen, LogOut, Menu, Settings, Shield } from 'lucide-react';
+import { ClipboardCheck, FolderOpen, LogOut, Menu, Search, Settings, Shield } from 'lucide-react';
 import { product } from '@opensuite/brand';
 import { isAdmin } from '@opensuite/proof-shared';
 import { plural, t } from '../lib/i18n';
 import { useNotifications } from '../lib/notifications';
 import { onPushNavigate } from '../lib/push';
 import { useStore } from '../lib/store';
+import { switcherKeys, useQuickSwitcher } from '../lib/search';
+import { ShellShortcuts } from './GlobalShortcuts';
 import { NotificationsBell } from './NotificationsBell';
 import { Avatar, Glyph } from './ui';
 
@@ -52,6 +54,16 @@ export function Shell({ children }: { children: ReactNode }) {
           <NotificationsBell />
           <button
             type="button"
+            className="icon-btn nav-search"
+            aria-label={t('Quick switcher ({keys})', { keys: switcherKeys() })}
+            title={t('Find a project, proof or comment ({keys})', { keys: switcherKeys() })}
+            aria-keyshortcuts="Control+K Meta+K"
+            onClick={() => useQuickSwitcher.getState().show()}
+          >
+            <Search size={20} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
             className="icon-btn nav-toggle"
             aria-expanded={open}
             aria-controls="nav-links"
@@ -89,6 +101,9 @@ export function Shell({ children }: { children: ReactNode }) {
               </span>
             )}
           </NavLink>
+          <NavLink to="/search" className={link}>
+            <Search size={16} strokeWidth={1.75} aria-hidden="true" /> {t('Search')}
+          </NavLink>
           <NavLink to="/settings" className={link}>
             <Settings size={16} strokeWidth={1.75} aria-hidden="true" /> {t('Your account')}
           </NavLink>
@@ -118,6 +133,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <main id="main" className="main" tabIndex={-1}>
         {children}
       </main>
+      <ShellShortcuts />
     </div>
   );
 }

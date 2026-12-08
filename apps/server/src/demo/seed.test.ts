@@ -35,6 +35,14 @@ describe('seed-demo', () => {
     const threads = (await c.get(`/versions/${poster.currentVersion.id}/threads`)).body.items;
     expect(threads.some((t: { ghost: boolean }) => t.ghost)).toBe(true);
     expect(threads.some((t: { visibility: string }) => t.visibility === 'internal')).toBe(true);
+    // M4: two stages, the studio has approved and the client stage is running; labels.
+    const review = (await c.get(`/proofs/${poster.id}/review`)).body;
+    expect(review.stages.map((s: { name: string; status: string }) => [s.name, s.status])).toEqual([
+      ['Studio', 'complete'],
+      ['Tidewell', 'active'],
+    ]);
+    expect(poster.labels.map((l: { name: string }) => l.name)).toEqual(['Print']);
+    expect((await c.get('/workflow-templates')).body.items).toHaveLength(1);
   }, 180_000);
 
   it('refuses to run on an instance that is already set up', async () => {
