@@ -3,7 +3,8 @@
 # Runs the admin checklist (docs/admin-guide.md#admin-checklist) non-interactively:
 # fresh instance → doctor → demo content with a decision → admin → start and sign in →
 # backup (while running) → restore into a fresh instance → sign in there → export →
-# import into another fresh instance → identical decision records → migrate is a no-op.
+# import into another fresh instance → identical decision records → migrate is a no-op →
+# a CI script uploads two versions through the CLI with an API token (M5 exit test).
 #
 #   scripts/admin-checklist.sh            against the Docker image ($OPROOF_IMAGE, default oproof:checklist)
 #   scripts/admin-checklist.sh --local    against apps/server/dist (run `pnpm build` first), temp data dirs
@@ -175,5 +176,42 @@ echo "$(wc -l <"$WORK/decisions-a.jsonl" | tr -d ' ') decision record(s) identic
 
 step '9. upgrade: migrations are applied and idempotent'
 cli b migrate
+
+step '10. a CI script uploads versions through the CLI with an API token'
+serve a "$PORT_A"
+JAR="$WORK/cookies"
+curl -sf -c "$JAR" -o /dev/null -X POST -H 'content-type: application/json' \
+  -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASSWORD\"}" \
+  "http://127.0.0.1:$PORT_A/api/v1/auth/login" || die 'sign-in failed'
+api() { curl -sf -b "$JAR" -H 'X-Suite-CSRF: 1' -H 'content-type: application/json' "$@"; }
+PROJECT=$(api -X POST -d '{"name":"CI uploads"}' "http://127.0.0.1:$PORT_A/api/v1/projects" |
+  node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).id))')
+TOKEN=$(api -X POST -d '{"name":"CI","scopes":["proofs:write"],"expiresInDays":1}' \
+  "http://127.0.0.1:$PORT_A/api/v1/tokens" |
+  node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).token))')
+[[ -n $PROJECT && -n $TOKEN ]] || die 'could not create a project and a token'
+# Two "builds" of a 2×2 PNG (red, then blue).
+png() { node -e 'require("fs").writeFileSync(process.argv[2], Buffer.from(process.argv[1], "base64"))' "$1" "$WORK/banner.png"; }
+png iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEklEQVQImWM4oaFxQkODAUIBACEuBGGj1lj9AAAAAElFTkSuQmCC
+if [[ $MODE == docker ]]; then
+  CI_CLI="docker run --rm --network host -v $WORK:$WORK -w $WORK -e OPROOF_URL -e OPROOF_TOKEN $IMAGE oproof"
+else
+  CI_CLI="node $ROOT/apps/server/dist/cli.js"
+fi
+run_ci() {
+  OPROOF_URL="http://127.0.0.1:$PORT_A" OPROOF_TOKEN="$TOKEN" OPROOF_PROJECT="$PROJECT" \
+    OPROOF_CLI="$CI_CLI" GITHUB_RUN_NUMBER="$1" "$ROOT/examples/ci-upload.sh" "$WORK/banner.png" 'Spring banner'
+}
+first=$(run_ci 1) || die "first CI upload failed: $first"
+png iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEklEQVQImWPQ0DihoXGCAUIBABwuBGEfKWxEAAAAAElFTkSuQmCC
+second=$(run_ci 2) || die "second CI upload failed: $second"
+node -e '
+  const [a, b] = process.argv.slice(1).map((s) => JSON.parse(s));
+  if (a.versionNumber !== 1 || b.versionNumber !== 2) throw new Error("expected versions 1 and 2");
+  if (a.proofId !== b.proofId) throw new Error("the second upload made a new proof");
+  if (a.renderStatus !== "ready" || b.renderStatus !== "ready") throw new Error("preview not ready");
+  console.log("Versions 1 and 2 of " + a.url + " uploaded and prepared");
+' "$first" "$second" || die 'CI uploads did not produce two versions of one proof'
+stop a
 
 printf '\nAdmin checklist passed (%s mode).\n' "$MODE"

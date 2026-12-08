@@ -47,6 +47,16 @@ Commands:
                                    Export projects with originals and review history (no secrets)
   import FILE                      Import an export; unknown people become deactivated accounts
   --version                        Print the version
+
+Remote commands (talk to a running server with an API token; no data directory needed):
+  upload FILE (--project ID [--folder ID] [--match-name NAME] | --proof ID) [--note TEXT]
+         [--wait] [--json]         Upload a new proof, or a new version of a proof. With
+                                   --match-name, a proof of that name in the project gets the
+                                   version (a new proof otherwise). --wait waits for the preview.
+  proofs list --project ID [--json]
+                                   List a project's proofs
+  Server and token: --url URL --token TOKEN, or ${product.envPrefix}URL and ${product.envPrefix}TOKEN.
+  The token needs the "proofs:write" scope (upload) or "proofs:read" (list).
 `;
 
 function fail(msg: string): never {
@@ -287,6 +297,14 @@ async function main() {
       'no-renditions': { type: 'boolean' },
       force: { type: 'boolean' },
       project: { type: 'string', multiple: true },
+      proof: { type: 'string' },
+      folder: { type: 'string' },
+      note: { type: 'string' },
+      'match-name': { type: 'string' },
+      wait: { type: 'boolean' },
+      json: { type: 'boolean' },
+      url: { type: 'string' },
+      token: { type: 'string' },
     },
     allowPositionals: true,
   });
@@ -540,6 +558,44 @@ async function main() {
         // Projects that are already here are fine (importing twice is safe); failures aren't.
         if (r.skipped.some((s) => s.reason !== ALREADY_HERE)) process.exitCode = 1;
       });
+      return;
+    }
+    case 'upload': {
+      const file = positionals[0];
+      if (!file) fail(`Use "${product.cliName} upload FILE --project ID" (see help).`);
+      const { remoteFrom, upload } = await import('./cli-remote.js');
+      const r = remoteFrom(values);
+      if (!values.json) r.log = (l) => process.stderr.write(`${l}\n`);
+      const res = await upload(r, {
+        file: path.resolve(file),
+        projectId: values.project?.[0],
+        proofId: values.proof,
+        folderId: values.folder,
+        note: values.note,
+        matchName: values['match-name'],
+        wait: values.wait,
+      });
+      if (values.json) console.log(JSON.stringify(res));
+      else {
+        console.log(`Uploaded version ${res.versionNumber}: ${res.url}`);
+        if (res.duplicateOf)
+          console.log(`  Same file as version ${res.duplicateOf} (uploaded anyway).`);
+        if (res.renderStatus) console.log(`  Preview: ${res.renderStatus}`);
+      }
+      if (res.renderStatus === 'failed') process.exitCode = 2;
+      return;
+    }
+    case 'proofs': {
+      if (positionals[0] !== 'list' || !values.project?.[0])
+        fail(`Use "${product.cliName} proofs list --project ID".`);
+      const { listProofs, remoteFrom } = await import('./cli-remote.js');
+      const items = await listProofs(remoteFrom(values), values.project[0]);
+      if (values.json) console.log(JSON.stringify(items));
+      else
+        for (const p of items)
+          console.log(
+            `${p.id}  v${p.currentVersion?.number ?? '-'}  ${p.status.padEnd(18)}  ${p.name}`,
+          );
       return;
     }
     case 'doctor': {
