@@ -34,6 +34,7 @@ import { notificationRoutes } from './modules/notifications/routes.js';
 import { tokenRoutes } from './modules/integrations/tokens.js';
 import { webhookRoutes } from './modules/integrations/webhooks.js';
 import { chatSlashRoutes } from './modules/integrations/slash.js';
+import { importRoutes } from './modules/import/routes.js';
 import { sharingRoutes } from './modules/sharing/routes.js';
 import { workflowRoutes } from './modules/workflow/routes.js';
 import { mediaRoutes } from './modules/media/routes.js';
@@ -226,6 +227,7 @@ export async function buildApp(
       tokenRoutes(api, ctx);
       webhookRoutes(api, ctx);
       chatSlashRoutes(api, ctx);
+      importRoutes(api, ctx);
       const spec = buildOpenApi(ctx.routeDocs, config.publicUrl);
       api.get('/openapi.json', async () => spec);
       api.all('/*', async (_req, reply) =>

@@ -24,7 +24,7 @@ import { route } from '../../lib/route.js';
 import { nowIso } from '../../lib/time.js';
 import { projectAudience, publishToProject } from '../../realtime/publish.js';
 import { audit } from '../admin/audit.js';
-import { deleteProofFiles } from '../proofs/service.js';
+import { deleteProofFiles, deleteProofRows } from '../proofs/service.js';
 import {
   actorOf,
   folderIn,
@@ -453,6 +453,10 @@ export async function deleteProject(
     .execute();
   // Tell everyone who could see it before the membership rows disappear.
   const audience = await projectAudience(ctx, project.id);
+  await deleteProofRows(
+    ctx,
+    proofs.map((p) => p.id),
+  );
   await ctx.db.deleteFrom('projects').where('id', '=', project.id).execute();
   for (const p of proofs) await deleteProofFiles(ctx, p.id);
   await audit(ctx, {

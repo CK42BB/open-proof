@@ -25,6 +25,7 @@ import { proofAccess, versionAccess } from './access.js';
 import { folderIn, projectFor } from '../projects/service.js';
 import {
   deleteProofFiles,
+  deleteProofRows,
   proofDto,
   proofFor,
   publishProof,
@@ -127,7 +128,7 @@ export function proofRoutes(app: FastifyInstance, ctx: Ctx) {
     handler: async ({ params, user, ip }) => {
       const pc = await proofFor(ctx, user, params.id!);
       if (!canEditProjectContent(pc.actor, pc.access)) throw forbidden();
-      await ctx.db.deleteFrom('proofs').where('id', '=', pc.proof.id).execute();
+      await deleteProofRows(ctx, [pc.proof.id]);
       await deleteProofFiles(ctx, pc.proof.id);
       await audit(ctx, {
         actorId: user.id,

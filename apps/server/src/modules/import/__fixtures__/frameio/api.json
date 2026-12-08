@@ -1,0 +1,126 @@
+{
+  "GET /v4/accounts": {
+    "data": [{ "id": "fa-1", "display_name": "Studio account" }],
+    "links": { "next": null }
+  },
+  "GET /v4/accounts/fa-1/workspaces": {
+    "data": [{ "id": "fw-1", "name": "Films" }],
+    "links": { "next": null }
+  },
+  "GET /v4/accounts/fa-1/workspaces/fw-1/projects": {
+    "data": [
+      { "id": "fp-1", "name": "Launch film", "root_folder_id": "fr-1", "description": null }
+    ],
+    "links": { "next": null }
+  },
+  "GET /v4/accounts/fa-1/folders/fr-1/children": {
+    "data": [
+      { "id": "fs-1", "type": "version_stack", "name": "Teaser poster" },
+      { "id": "ffo-1", "type": "folder", "name": "Stills" }
+    ],
+    "links": { "next": "/v4/accounts/fa-1/folders/fr-1/children?after=cur-2" }
+  },
+  "GET /v4/accounts/fa-1/folders/fr-1/children?after=cur-2": {
+    "data": [
+      {
+        "id": "ff-3",
+        "type": "file",
+        "name": "credits.png",
+        "file_size": 2000,
+        "media_type": "image/png",
+        "created_at": "2026-04-03T08:00:00Z",
+        "creator": { "id": "fu-eve", "name": "Eve Elm", "email": "eve@studio.example" }
+      }
+    ],
+    "links": { "next": null }
+  },
+  "GET /v4/accounts/fa-1/folders/ffo-1/children": {
+    "data": [
+      {
+        "id": "ff-4",
+        "type": "file",
+        "name": "still-01.png",
+        "created_at": "2026-04-04T08:00:00Z",
+        "creator": { "id": "fu-eve", "name": "Eve Elm", "email": "eve@studio.example" }
+      }
+    ],
+    "links": { "next": null }
+  },
+  "GET /v4/accounts/fa-1/version_stacks/fs-1/children": {
+    "data": [
+      {
+        "id": "ff-1",
+        "type": "file",
+        "name": "teaser-a.png",
+        "created_at": "2026-04-01T08:00:00Z",
+        "creator": { "id": "fu-eve", "name": "Eve Elm", "email": "eve@studio.example" }
+      },
+      {
+        "id": "ff-2",
+        "type": "file",
+        "name": "teaser-b.png",
+        "created_at": "2026-04-02T08:00:00Z",
+        "creator": { "id": "fu-eve", "name": "Eve Elm", "email": "eve@studio.example" }
+      }
+    ],
+    "links": { "next": null }
+  },
+  "GET /v4/accounts/fa-1/files/ff-1/comments": {
+    "data": [
+      {
+        "id": "fc-1",
+        "text": "Title is too close to the edge.",
+        "created_at": "2026-04-01T09:00:00Z",
+        "completed_at": "2026-04-02T09:00:00Z",
+        "anchor": { "x": "0.25", "y": "0.75" },
+        "annotation": "[{\"tool\":\"pen\"}]",
+        "owner": { "id": "fu-fay", "name": "Fay Fern", "email": "fay@agency.example" },
+        "replies": [
+          {
+            "id": "fc-2",
+            "text": "Moved it.",
+            "created_at": "2026-04-02T08:30:00Z",
+            "owner": { "id": "fu-eve", "name": "Eve Elm", "email": "eve@studio.example" }
+          }
+        ]
+      }
+    ],
+    "links": { "next": null }
+  },
+  "GET /v4/accounts/fa-1/files/ff-2/comments": {
+    "data": [
+      {
+        "id": "fc-3",
+        "text": "Hold this for a beat.",
+        "created_at": "2026-04-02T10:00:00Z",
+        "timestamp": 25,
+        "duration": 10,
+        "owner": { "id": "fu-fay", "name": "Fay Fern", "email": "fay@agency.example" }
+      }
+    ],
+    "links": { "next": null }
+  },
+  "GET /v4/accounts/fa-1/files/ff-3/comments": { "data": [], "links": { "next": null } },
+  "GET /v4/accounts/fa-1/files/ff-4/comments": { "data": [], "links": { "next": null } },
+  "GET /v4/accounts/fa-1/files/ff-1": {
+    "data": {
+      "id": "ff-1",
+      "media_links": { "original": { "download_url": "https://assets.frame.io/ff-1?sig=1" } }
+    }
+  },
+  "GET /v4/accounts/fa-1/files/ff-2": {
+    "data": {
+      "id": "ff-2",
+      "media_links": { "original": { "download_url": "https://assets.frame.io/ff-2?sig=1" } }
+    }
+  },
+  "GET /v4/accounts/fa-1/files/ff-3": {
+    "data": {
+      "id": "ff-3",
+      "media_links": { "original": { "download_url": "https://assets.frame.io/ff-3?sig=1" } }
+    }
+  },
+  "GET /v4/accounts/fa-1/files/ff-4": {
+    "data": { "id": "ff-4", "media_links": { "original": null } }
+  }
+}

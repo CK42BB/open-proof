@@ -657,6 +657,7 @@ describe('decisions are append-only', () => {
       }
     };
     walk(root);
-    expect(hits).toEqual(['modules/workflow/service.ts:2']);
+    // The importer chains imported history (an earlier decision superseded by a later one).
+    expect(hits.sort()).toEqual(['modules/import/engine.ts:1', 'modules/workflow/service.ts:2']);
   });
 });
