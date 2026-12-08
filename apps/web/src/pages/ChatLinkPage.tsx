@@ -26,7 +26,9 @@ export function ChatLinkPage() {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!code)
-      return setError(t('This link is incomplete. Type /proof connect in your chat again.'));
+      return setError(
+        t('This link is incomplete. Type /proof inbox in your chat to get a new one.'),
+      );
     api
       .get<{ chatUserName: string }>(`/integrations/chat/link?code=${encodeURIComponent(code)}`)
       .then(
@@ -41,6 +43,7 @@ export function ChatLinkPage() {
       history.replaceState(null, '', window.location.pathname);
       sessionStorage.removeItem(CHAT_LINK_KEY);
       setDone(true);
+      requestAnimationFrame(() => document.getElementById('chat-link-h')?.focus());
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -49,11 +52,22 @@ export function ChatLinkPage() {
   };
   return (
     <div className="page narrow">
+      <header className="page-head">
+        <h1 id="chat-link-h" tabIndex={-1}>
+          {t('Connect your chat account')}
+        </h1>
+      </header>
       {error ? (
-        <Alert kind="error">{error}</Alert>
+        <div className="stack">
+          <Alert kind="error">{error}</Alert>
+          <p>
+            {t('Type /proof inbox in your chat to get a new link.')}{' '}
+            <Link to="/reviews">{t('Go to my reviews')}</Link>
+          </p>
+        </div>
       ) : done ? (
         <EmptyState
-          icon={<MessageSquare size={32} strokeWidth={1.5} />}
+          icon={<MessageSquare size={32} strokeWidth={1.5} aria-hidden="true" />}
           title={t('Connected')}
           action={
             <Link to="/reviews" className="btn">
@@ -67,8 +81,8 @@ export function ChatLinkPage() {
         <Spinner label={t('Checking the link…')} />
       ) : (
         <EmptyState
-          icon={<MessageSquare size={32} strokeWidth={1.5} />}
-          title={t('Connect your chat account')}
+          icon={<MessageSquare size={32} strokeWidth={1.5} aria-hidden="true" />}
+          title={t('Check the names')}
           action={
             <button
               type="button"

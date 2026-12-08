@@ -2,7 +2,7 @@
 // The decision bar (PRD D-1, D-11, §10 "Guest decision: 1 click + confirm"): sticky under the
 // artwork for people asked to decide on the current version. Approving over open comments asks
 // first (Appendix B copy). After deciding it says what happens next.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Ban, CheckCircle2, CircleCheckBig, RotateCcw, ShieldCheck } from 'lucide-react';
 import type { Decision, DecisionRecord, ReviewState, Version } from '@opensuite/proof-shared';
 import { api, ApiError, errorMessage } from '../lib/api';
@@ -83,6 +83,7 @@ export function DecisionBar({
   const decidedRef = useRef<HTMLElement>(null);
   const buttonsRef = useRef<HTMLDivElement>(null);
   const offer = suggested && !mine && !review.me.blocker ? suggested : null;
+  const offerId = useId();
   useEffect(() => {
     if (offer) buttonsRef.current?.querySelector<HTMLButtonElement>(`.d-${offer}`)?.focus();
   }, [offer]);
@@ -187,7 +188,7 @@ export function DecisionBar({
       ) : (
         <>
           {offer && (
-            <p className="small" id="decision-offer">
+            <p className="small" id={offerId}>
               {t('Confirm your decision: {decision}. Nothing is recorded until you choose.', {
                 decision: DECISION_LABELS[offer](),
               })}
@@ -206,7 +207,7 @@ export function DecisionBar({
                   key={d}
                   type="button"
                   className={`btn decision-btn d-${d}${offer === d ? ' btn-primary' : ''}`}
-                  aria-describedby={offer === d ? 'decision-offer' : undefined}
+                  aria-describedby={offer === d ? offerId : undefined}
                   disabled={busy}
                   onClick={() => void send(d)}
                 >

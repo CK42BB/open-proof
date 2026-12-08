@@ -17,7 +17,9 @@
 // Not documented, so handled conservatively: the units and reference size of marker coordinates
 // (imported as an approximate pin, with the raw value in the report and "(drawing not imported)"
 // on the comment), and whether `location.page` counts from 0 or 1 (read as from 1, as shown).
-// Rate limit: 2,500 requests per 5 minutes per IP (help centre); we stay at 300 a minute.
+// Rate limit: 2,500 requests per 5 minutes per IP
+// (https://help.ziflow.com/hc/en-us/articles/46361971776020-API-rate-limits, linked from the API's
+// 429 description); we stay at 300 a minute.
 import type { Readable } from 'node:stream';
 import type { Decision } from '@opensuite/proof-shared';
 import type { Source, SrcModel, SrcPerson, SrcProject, SrcThread, SrcVersion } from './model.js';

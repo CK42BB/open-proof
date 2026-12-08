@@ -924,3 +924,16 @@ fieldset > legend {
   padding: var(--space-3) 0;
   border-bottom: 1px solid var(--border);
 }
+.table-scroll {
+  overflow-x: auto;
+}
+.field > span:first-child,
+fieldset > legend {
+  font-size: var(--size-small);
+  font-weight: 600;
+}
+@media (pointer: coarse) {
+  .stack-tight.center .link-btn {
+    min-height: 44px;
+  }
+}

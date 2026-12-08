@@ -9,7 +9,22 @@ This page shows how to call OpenProof from scripts, CI and other tools. The web 
 ## Authentication
 
 - **Browser sessions** use an `HttpOnly` cookie. Every non-GET request with a session cookie must send `X-Suite-CSRF: 1`; requests without it get `403 csrf`.
-- **API tokens** (`Authorization: Bearer <token>`) for bots and scripts arrive with scoped tokens in M5. Token-authenticated requests don't need the CSRF header.
+- **API tokens** (`Authorization: Bearer <token>`) for scripts, CI and bots. Create one in **Your account → API tokens** (it acts as you) or, for a bot account, in **Administration → Integrations**. Token requests don't need the CSRF header.
+
+### Token scopes
+
+A token can do only what its scopes allow, and never more than its owner. Each operation in the OpenAPI document says which scope it needs (`x-token-scope`).
+
+| Scope             | Allows                                                                    |
+| ----------------- | ------------------------------------------------------------------------- |
+| `proofs:read`     | Reading projects, folders, proofs, versions, comments, files and previews |
+| `proofs:write`    | The above, plus creating and changing projects, proofs and uploads        |
+| `comments:write`  | Commenting, replying, resolving, carrying comments forward                |
+| `decisions:read`  | Reading decisions and approval certificates                               |
+| `decisions:write` | The above, plus recording decisions (also on someone's behalf)            |
+| `admin`           | Administration routes (people's tokens only; bots never get it)           |
+
+Account routes (password, two-factor sign-in, sessions, tokens, your profile, push) can't be called with a token; they answer `403`.
 
 ## Errors
 
@@ -73,6 +88,25 @@ Comments take a time anchor: `POST /versions/:id/threads` with `frames: { start,
 - **Retention and reminders** are org settings (`PATCH /admin/settings`: `reminders`, `archiveAfterDays`, `purgeRenditionsAfterDays`, `deleteArchivedAfterDays`, `ipRetentionDays`); `PATCH /projects/:id { legalHold }` (org admins).
 - **Metrics:** with `OPROOF_METRICS=true`, `GET /metrics` (outside `/api/v1`) serves Prometheus text; send `Authorization: Bearer <OPROOF_METRICS_TOKEN>` when a token is set.
 
+## Integrations and import (M5)
+
+- **Tokens:** `GET|POST /tokens`, `DELETE /tokens/:id`. **Bots** (admins): `GET|POST /bots`, `PATCH /bots/:id`, `POST /bots/:id/tokens`.
+- **Webhooks** (admins): `GET|POST /webhooks`, `PATCH|DELETE /webhooks/:id`, `POST /webhooks/:id/test`, `POST /webhooks/:id/rotate`, `GET /webhooks/:id/deliveries`, `POST /webhooks/:id/deliveries/:deliveryId/retry`. Events and signatures: [webhooks.md](webhooks.md).
+- **Chat `/proof`:** `GET|PUT /integrations/chat` (admins), `POST /integrations/chat/command` (called by Chat, signed), `GET|POST|DELETE /integrations/chat/link`.
+- **Import** (admins): `POST /imports/archive` (the .zip as the raw body, `Content-Type: application/zip`, `?name=`), `POST /imports { source, credential, … }` (`GET /imports/sources` lists the services), `GET /imports`, `GET|PATCH|DELETE /imports/:id`, `POST /imports/:id/run`, `POST /imports/:id/undo`. An import goes `preparing → ready` (read `preview`), then `running → done` (read `report`). See [migration.md](../migration.md).
+
+### Upload from CI
+
+The CLI uploads with a token and needs no data directory:
+
+```sh
+export OPROOF_URL=https://proof.example.com OPROOF_TOKEN=oproof_…   # a proofs:write token
+oproof upload build/banner.png --project <projectId> --match-name "Spring banner" \
+  --note "Build 142 (3f2c1ab)" --wait --json
+```
+
+`--match-name` adds a version to the proof of that name in the project (or creates it). `--wait` waits for the preview and exits with code 2 if it failed. `examples/ci-upload.sh` is a ready-made CI step.
+
 ### Guests
 
 Routes that guests can call are marked `x-guests: true` in the OpenAPI document. Guests authenticate with a guest session cookie from `POST /guest/redeem { code }` (the code from `/r/<proofId>#k=<code>`) or `POST /share/open { token, password? }`. `GET /guest/me` says who the session is and which proofs it can open; `POST /guest/identify` and `POST /guest/verify` confirm an email with a 6-digit code. Everything else answers `401` to guests, and anything outside their scope is `404`.
@@ -83,6 +117,6 @@ Routes that guests can call are marked `x-guests: true` in the OpenAPI document.
 # Public server information
 curl -s https://proof.example.com/api/v1/info
 
-# Projects you can see (cookie session shown; API tokens arrive in M5)
-curl -s -b cookies.txt https://proof.example.com/api/v1/projects
+# Projects you can see, with an API token
+curl -s -H "Authorization: Bearer $OPROOF_TOKEN" https://proof.example.com/api/v1/projects
 ```

@@ -22,11 +22,20 @@ import { toast, toastError } from '../../lib/store';
 import { Alert, ConfirmDialog, Field, Spinner } from '../../components/ui';
 import { LoadError, useLoad } from '../common';
 
-const SOURCE_LABELS: Record<ImportSource, string> = {
-  archive: 'Archive (.zip)',
-  ziflow: 'Ziflow',
-  frameio: 'Frame.io',
+/** Hints for the services the server offers (GET /imports/sources decides which appear). */
+const SOURCE_HINTS: Record<string, () => string> = {
+  ziflow: () =>
+    t('Proofs, versions, comments and decisions, with an API key from your Ziflow account.'),
+  frameio: () =>
+    t(
+      'Projects, version stacks and comments, with an access token from your own Adobe Developer Console credential.',
+    ),
 };
+
+interface SourceInfo {
+  id: string;
+  name: string;
+}
 
 const STATUS_LABELS: Record<ImportStatus, () => string> = {
   preparing: () => t('Reading the source…'),
@@ -42,8 +51,15 @@ const BUSY: ImportStatus[] = ['preparing', 'running', 'undoing'];
 
 const size = (n: number) =>
   n >= 1024 ** 3
-    ? `${(n / 1024 ** 3).toFixed(1)} GB`
-    : `${Math.max(0.1, n / 1024 ** 2).toFixed(1)} MB`;
+    ? t('{n} GB', { n: (n / 1024 ** 3).toFixed(1) })
+    : t('{n} MB', { n: Math.max(0.1, n / 1024 ** 2).toFixed(1) });
+
+function useSources() {
+  const { data } = useLoad<SourceInfo[]>('/imports/sources');
+  const name = (id: string) =>
+    id === 'archive' ? t('Archive (.zip)') : (data?.find((x) => x.id === id)?.name ?? id);
+  return { list: data ?? [], name };
+}
 
 export function ImportAdmin() {
   return (
@@ -56,6 +72,7 @@ export function ImportAdmin() {
 
 function ImportHome() {
   const { data, error, reload } = useLoad<ImportRun[]>('/imports');
+  const sources = useSources();
   return (
     <div className="stack">
       <StartImport />
@@ -83,7 +100,7 @@ function ImportHome() {
                   <td>
                     <Link to={`/admin/import/${r.id}`}>{r.name}</Link>
                   </td>
-                  <td>{SOURCE_LABELS[r.source] ?? r.source}</td>
+                  <td>{sources.name(r.source)}</td>
                   <td>{STATUS_LABELS[r.status]()}</td>
                   <td>
                     <time dateTime={r.createdAt} title={fullTime(r.createdAt)}>
@@ -139,6 +156,7 @@ function uploadArchive(file: File, onProgress: (f: number) => void) {
 function StartImport() {
   const navigate = useNavigate();
   const [source, setSource] = useState<ImportSource>('archive');
+  const sources = useSources();
   const [file, setFile] = useState<File | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [credential, setCredential] = useState('');
@@ -183,7 +201,7 @@ function StartImport() {
       <form className="stack" onSubmit={submit}>
         <fieldset className="choice-grid">
           <legend className="sr-only">{t('Import from')}</legend>
-          {(Object.keys(SOURCE_LABELS) as ImportSource[]).map((s) => (
+          {['archive', ...sources.list.map((x) => x.id)].map((s) => (
             <label key={s} className={`choice${source === s ? ' selected' : ''}`}>
               <input
                 type="radio"
@@ -194,18 +212,15 @@ function StartImport() {
               <span className="choice-label">
                 {s === 'archive'
                   ? t('A .zip of your files')
-                  : t('Import from {service}', { service: SOURCE_LABELS[s]! })}
+                  : t('Import from {service}', { service: sources.name(s) })}
               </span>
               <span className="choice-hint">
                 {s === 'archive'
                   ? t('Top folders become projects; files named like poster_v2 become versions.')
-                  : s === 'ziflow'
-                    ? t(
-                        'Proofs, versions, comments and decisions, with an API key from your Ziflow account.',
-                      )
-                    : t(
-                        'Projects, version stacks and comments, with an access token from your own Adobe Developer Console credential.',
-                      )}
+                  : (SOURCE_HINTS[s]?.() ??
+                    t(
+                      'Projects, versions and comments, with your own credential for the service.',
+                    ))}
               </span>
             </label>
           ))}
@@ -318,12 +333,18 @@ function ImportDetail() {
   const navigate = useNavigate();
   const { run, setRun, error, load } = useImport(id!);
   const [confirm, setConfirm] = useState<'undo' | 'discard' | null>(null);
+  const sources = useSources();
+  /** The buttons change with the status, so focus goes back to the heading afterwards. */
   const act = async (path: string) => {
     try {
       setRun(await api.post<ImportRun>(`/imports/${id}/${path}`));
       load();
+      return true;
     } catch (err) {
       toastError(err);
+      return false;
+    } finally {
+      requestAnimationFrame(() => document.getElementById('run-h')?.focus());
     }
   };
   if (error) return <LoadError message={error} retry={load} />;
@@ -335,10 +356,10 @@ function ImportDetail() {
       </p>
       <section className="card" aria-labelledby="run-h" aria-busy={BUSY.includes(run.status)}>
         <div className="row wrap">
-          <h2 id="run-h" className="grow">
+          <h2 id="run-h" className="grow" tabIndex={-1}>
             {run.name}
           </h2>
-          <span className="tag">{SOURCE_LABELS[run.source] ?? run.source}</span>
+          <span className="tag">{sources.name(run.source)}</span>
         </div>
         <p role="status">{STATUS_LABELS[run.status]()}</p>
         {BUSY.includes(run.status) && (
@@ -392,8 +413,7 @@ function ImportDetail() {
           onCancel={() => setConfirm(null)}
           onConfirm={async () => {
             setConfirm(null);
-            await act('undo');
-            toast(t('The import was undone'));
+            if (await act('undo')) toast(t('The import was undone'));
           }}
         >
           {t(
@@ -416,7 +436,9 @@ function ImportDetail() {
             }
           }}
         >
-          {t('The uploaded file and saved credential are deleted. Nothing was imported.')}
+          {run.status === 'undone'
+            ? t('The record of this import is deleted. What it created was already removed.')
+            : t('The uploaded file and saved credential are deleted. Nothing was imported.')}
         </ConfirmDialog>
       )}
     </div>
@@ -661,14 +683,20 @@ const mapping = (p: ImportPreview) => Object.fromEntries(p.people.map((x) => [x.
 
 function Report({ run }: { run: ImportRun }) {
   const r = run.report!;
-  const created = Object.entries(r.created).filter(([, n]) => n);
+  // A fixed order (projects, folders, proofs, …), whatever order the import counted them in.
+  const order = Object.keys(CREATED);
+  const created = Object.entries(r.created)
+    .filter(([, n]) => n)
+    .sort(([a], [b]) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
   return (
     <section className="card" aria-labelledby="report-h">
       <h2 id="report-h">{t('Report')}</h2>
       {created.length ? (
         <p>
           {t('Created: {list}.', {
-            list: created.map(([k, n]) => (CREATED[k] ? CREATED[k](n) : `${n} ${k}`)).join(', '),
+            list: created
+              .map(([k, n]) => (CREATED[k] ? CREATED[k](n) : t('{n} {what}', { n, what: k })))
+              .join(', '),
           })}
         </p>
       ) : (

@@ -22,8 +22,9 @@ export function ScopeList({ scopes }: { scopes: readonly ApiScope[] }) {
   return (
     <span className="row wrap gap-1 inline-row">
       {scopes.map((s) => (
-        <span key={s} className="tag" title={SCOPE_LABELS[s]()}>
+        <span key={s} className="tag">
           {s}
+          <span className="sr-only"> ({SCOPE_LABELS[s]()})</span>
         </span>
       ))}
     </span>
@@ -52,10 +53,11 @@ export function SecretOnce({
     >
       <p>{t('Copy it now. It isn’t shown again; if you lose it, create a new one.')}</p>
       <div className="secret-box row">
-        <code className="grow truncate">{value}</code>
+        <code className="grow code-line">{value}</code>
         <button
           type="button"
           className="btn btn-sm"
+          autoFocus
           onClick={async () =>
             toast(
               (await copyText(value))
@@ -192,7 +194,7 @@ export function TokenRows({
               ·{' '}
               {tk.expiresAt ? (
                 <time dateTime={tk.expiresAt} title={fullTime(tk.expiresAt)}>
-                  {t('expires {when}', { when: new Date(tk.expiresAt).toLocaleDateString() })}
+                  {t('expires {when}', { when: fullTime(tk.expiresAt) })}
                 </time>
               ) : (
                 t('doesn’t expire')
@@ -229,7 +231,7 @@ export function ApiTokens() {
   return (
     <section className="card" id="tokens" aria-labelledby="tokens-h">
       <div className="row">
-        <h2 id="tokens-h" className="grow">
+        <h2 id="tokens-h" className="grow" tabIndex={-1}>
           {t('API tokens')}
         </h2>
         <button type="button" className="btn btn-sm" onClick={() => setCreating(true)}>
@@ -284,6 +286,7 @@ export function ApiTokens() {
               toastError(err);
             } finally {
               setRevoking(null);
+              requestAnimationFrame(() => document.getElementById('tokens-h')?.focus());
             }
           }}
         >

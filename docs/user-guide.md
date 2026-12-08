@@ -176,6 +176,14 @@ The top of the page says who you're reviewing as. If that's not you, choose **No
 
 Guests see the comments meant for them, never the team's internal notes. Downloading the original is off unless the team allowed it.
 
+## API tokens
+
+For scripts and the command-line tool, create a token in **Your account → API tokens**. Choose what it can do (for example only **Upload proofs and versions** for a build script) and when it expires. Copy it when it's shown: it isn't shown again. A token acts as you, so it can only reach what you can. Revoke it when it's no longer needed.
+
+## The /proof command in chat
+
+If your admin set it up, type `/proof inbox` in OpenChat to list the proofs waiting for your decision, with links. `/proof approve <link>` opens the proof with **Approved** ready; nothing is recorded until you choose it. The first time, the command asks you to connect your chat account: open the link, check the names, and choose **Connect**.
+
 ## Shortcuts
 
 Press **Ctrl+K** (**⌘K** on a Mac) anywhere to open the quick switcher. Press `?` on any page for the shortcuts that work there; in the viewer, `?` shows the full list. Single-key shortcuts can be turned off there. On video and audio, J/K/L control playback, so `[` and `]` move between comments instead of J and K.

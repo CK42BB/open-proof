@@ -18,7 +18,7 @@ import { api } from '../lib/api';
 import { fullTime, relativeTime } from '../lib/format';
 import { plural, t } from '../lib/i18n';
 import { toast, toastError } from '../lib/store';
-import { Alert, ConfirmDialog, copyText, Field, Modal, Spinner, Switch } from '../components/ui';
+import { ConfirmDialog, copyText, Field, Modal, Spinner, Switch } from '../components/ui';
 import { SecretOnce, TokenForm, TokenRows } from '../settings/ApiTokens';
 import { LoadError, useLoad } from './common';
 
@@ -31,6 +31,9 @@ export function IntegrationsAdmin() {
     </div>
   );
 }
+
+/** After a row disappears, focus goes to its section's heading instead of the page. */
+const focusById = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.focus());
 
 // ----- Bots -----
 
@@ -56,7 +59,7 @@ function Bots() {
   return (
     <section className="card" aria-labelledby="bots-h">
       <div className="row">
-        <h2 id="bots-h" className="grow">
+        <h2 id="bots-h" className="grow" tabIndex={-1}>
           {t('Bots')}
         </h2>
         <button type="button" className="btn btn-sm" onClick={() => setCreating(true)}>
@@ -92,6 +95,7 @@ function Bots() {
                   className="btn btn-sm"
                   onClick={() => setTokenFor(b)}
                   disabled={b.user.deactivated}
+                  aria-label={t('New token for {name}', { name: b.user.displayName })}
                 >
                   {t('New token')}
                 </button>
@@ -99,6 +103,11 @@ function Bots() {
                   type="button"
                   className="btn btn-sm"
                   onClick={() => void setActive(b, !!b.user.deactivated)}
+                  aria-label={
+                    b.user.deactivated
+                      ? t('Turn on {name}', { name: b.user.displayName })
+                      : t('Turn off {name}', { name: b.user.displayName })
+                  }
                 >
                   {b.user.deactivated ? t('Turn on') : t('Turn off')}
                 </button>
@@ -146,6 +155,7 @@ function Bots() {
               toastError(err);
             } finally {
               setRevoking(null);
+              focusById('bots-h');
             }
           }}
         >
@@ -228,6 +238,7 @@ function Webhooks() {
   const [shown, setShown] = useState<string | null>(null);
   const [deliveries, setDeliveries] = useState<Webhook | null>(null);
   const [deleting, setDeleting] = useState<Webhook | null>(null);
+  const [rotating, setRotating] = useState<Webhook | null>(null);
   const test = async (w: Webhook) => {
     try {
       const r = await api.post<{ ok: boolean; status: number | null; error: string | null }>(
@@ -262,7 +273,7 @@ function Webhooks() {
   return (
     <section className="card" aria-labelledby="hooks-h">
       <div className="row">
-        <h2 id="hooks-h" className="grow">
+        <h2 id="hooks-h" className="grow" tabIndex={-1}>
           {t('Webhooks')}
         </h2>
         <button type="button" className="btn btn-sm" onClick={() => setEditing('new')}>
@@ -295,23 +306,48 @@ function Webhooks() {
                     {plural(w.events.length, '{n} event', '{n} events')}
                   </div>
                 </div>
-                <Switch label={t('On')} checked={w.active} onChange={(v) => void toggle(w, v)} />
+                <Switch
+                  label={t('Send to {name}', { name: w.name })}
+                  checked={w.active}
+                  onChange={(v) => void toggle(w, v)}
+                />
               </div>
-              {w.disabledReason && <Alert kind="error">{w.disabledReason}</Alert>}
+              {w.disabledReason && <p className="field-error">{w.disabledReason}</p>}
               <div className="row wrap">
-                <button type="button" className="btn btn-sm" onClick={() => setEditing(w)}>
+                <button
+                  aria-label={t('Edit {name}', { name: w.name })}
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setEditing(w)}
+                >
                   {t('Edit')}
                 </button>
-                <button type="button" className="btn btn-sm" onClick={() => void test(w)}>
+                <button
+                  aria-label={t('Send a test to {name}', { name: w.name })}
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => void test(w)}
+                >
                   {t('Send a test')}
                 </button>
-                <button type="button" className="btn btn-sm" onClick={() => setDeliveries(w)}>
+                <button
+                  aria-label={t('Deliveries to {name}', { name: w.name })}
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setDeliveries(w)}
+                >
                   {t('Deliveries')}
                 </button>
-                <button type="button" className="btn btn-sm" onClick={() => void rotate(w)}>
+                <button
+                  aria-label={t('New secret for {name}', { name: w.name })}
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setRotating(w)}
+                >
                   {t('New secret')}
                 </button>
                 <button
+                  aria-label={t('Delete {name}', { name: w.name })}
                   type="button"
                   className="btn btn-sm btn-danger-text"
                   onClick={() => setDeleting(w)}
@@ -337,6 +373,22 @@ function Webhooks() {
       {shown && (
         <SecretOnce title={t('Signing secret')} value={shown} onClose={() => setShown(null)} />
       )}
+      {rotating && (
+        <ConfirmDialog
+          title={t('Replace the signing secret for {name}?', { name: rotating.name })}
+          confirmLabel={t('Replace secret')}
+          onCancel={() => setRotating(null)}
+          onConfirm={() => {
+            const w = rotating;
+            setRotating(null);
+            void rotate(w);
+          }}
+        >
+          {t(
+            'Requests are signed with the new secret right away. Update the receiver to match, or it will reject them.',
+          )}
+        </ConfirmDialog>
+      )}
       {deliveries && <Deliveries hook={deliveries} onClose={() => setDeliveries(null)} />}
       {deleting && (
         <ConfirmDialog
@@ -352,6 +404,7 @@ function Webhooks() {
               toastError(err);
             } finally {
               setDeleting(null);
+              focusById('hooks-h');
             }
           }}
         >
@@ -378,6 +431,7 @@ function WebhookForm({
   const [events, setEvents] = useState<WebhookEvent[]>(hook?.events ?? ['proof.approved']);
   const [projectId, setProjectId] = useState<string>(hook?.projectId ?? '');
   const [projects, setProjects] = useState<Project[] | null>(null);
+  const [eventsError, setEventsError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     api.get<{ items: Project[] }>('/projects').then(
@@ -387,7 +441,8 @@ function WebhookForm({
   }, []);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!events.length) return toast(t('Choose at least one event.'), 'error');
+    if (!events.length) return setEventsError(t('Choose at least one event.'));
+    setEventsError(null);
     setBusy(true);
     const body = { name, url, events, projectId: projectId || null };
     try {
@@ -467,6 +522,11 @@ function WebhookForm({
               </span>
             </label>
           ))}
+          {eventsError && (
+            <p className="field-error" role="alert">
+              {eventsError}
+            </p>
+          )}
         </fieldset>
       </form>
     </Modal>
@@ -500,49 +560,51 @@ function Deliveries({ hook, onClose }: { hook: Webhook; onClose: () => void }) {
       ) : !data.length ? (
         <p className="muted">{t('Nothing has been sent in the last 30 days.')}</p>
       ) : (
-        <table className="table">
-          <thead>
-            <tr>
-              <th scope="col">{t('Event')}</th>
-              <th scope="col">{t('When')}</th>
-              <th scope="col">{t('Result')}</th>
-              <th scope="col">
-                <span className="sr-only">{t('Actions')}</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.map((d) => (
-              <tr key={d.id}>
-                <td>
-                  <code className="small">{d.event}</code>
-                </td>
-                <td>
-                  <time dateTime={d.createdAt} title={fullTime(d.createdAt)}>
-                    {relativeTime(d.createdAt)}
-                  </time>
-                </td>
-                <td>
-                  {DELIVERY_STATUS[d.status]()}
-                  {d.lastStatus ? ` · HTTP ${d.lastStatus}` : ''}
-                  {d.status !== 'delivered' && d.lastError && (
-                    <div className="muted small">{d.lastError}</div>
-                  )}
-                  <div className="muted small">
-                    {plural(d.attempts, '{n} attempt', '{n} attempts')}
-                  </div>
-                </td>
-                <td>
-                  {d.status === 'failed' && (
-                    <button type="button" className="btn btn-sm" onClick={() => void retry(d)}>
-                      {t('Send again')}
-                    </button>
-                  )}
-                </td>
+        <div className="table-scroll">
+          <table className="table">
+            <thead>
+              <tr>
+                <th scope="col">{t('Event')}</th>
+                <th scope="col">{t('When')}</th>
+                <th scope="col">{t('Result')}</th>
+                <th scope="col">
+                  <span className="sr-only">{t('Actions')}</span>
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {data.map((d) => (
+                <tr key={d.id}>
+                  <td>
+                    <code className="small">{d.event}</code>
+                  </td>
+                  <td>
+                    <time dateTime={d.createdAt} title={fullTime(d.createdAt)}>
+                      {relativeTime(d.createdAt)}
+                    </time>
+                  </td>
+                  <td>
+                    {DELIVERY_STATUS[d.status]()}
+                    {d.lastStatus ? ` · ${t('HTTP {status}', { status: d.lastStatus })}` : ''}
+                    {d.status !== 'delivered' && d.lastError && (
+                      <div className="muted small">{d.lastError}</div>
+                    )}
+                    <div className="muted small">
+                      {plural(d.attempts, '{n} attempt', '{n} attempts')}
+                    </div>
+                  </td>
+                  <td>
+                    {d.status === 'failed' && (
+                      <button type="button" className="btn btn-sm" onClick={() => void retry(d)}>
+                        {t('Send again')}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </Modal>
   );

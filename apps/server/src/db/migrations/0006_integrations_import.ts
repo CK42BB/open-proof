@@ -83,7 +83,7 @@ export async function up(db: Kysely<any>, _dialect: Dialect): Promise<void> {
   await s
     .createTable('imports')
     .addColumn('id', 'text', (c) => c.primaryKey())
-    // archive | ziflow | filestage | frameio
+    // archive, or a service id (see modules/import/routes.ts)
     .addColumn('source', 'text', (c) => c.notNull())
     // preparing | ready | running | done | failed | undoing | undone
     .addColumn('status', 'text', (c) => c.notNull())
