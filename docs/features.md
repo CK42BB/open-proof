@@ -2,7 +2,7 @@
 
 OpenProof is creative review and approval for teams of up to about 200 people. It runs as a single container that you host yourself. There is no paid tier and no "enterprise edition".
 
-This page tours what's in the current release (milestone M2), then lists what's coming and what we deliberately don't build.
+This page tours what's in the current build (milestone M5), then lists what's coming and what we deliberately don't build.
 
 - [1. Comment on the exact spot](#1-comment-on-the-exact-spot)
 - [2. Versions that remember](#2-versions-that-remember)
@@ -14,6 +14,7 @@ This page tours what's in the current release (milestone M2), then lists what's 
 - [8. Compare versions](#8-compare-versions)
 - [9. Video and audio](#9-video-and-audio)
 - [10. Find anything, label everything](#10-find-anything-label-everything)
+- [11. Bring your history, connect your tools](#11-bring-your-history-connect-your-tools)
 - [More screenshots](#more-screenshots)
 - [Coming next](#coming-next)
 - [What we deliberately don't do](#what-we-deliberately-dont-do)
@@ -122,6 +123,16 @@ Photoshop files (.psd, .psb) are reviewed from their flattened image.
 
 Press Ctrl+K (⌘K on a Mac) anywhere to jump to a project, a proof, a comment or a line of text inside a PDF. The search page lists everything that matches, with the matching words highlighted and a filter by project. Org-defined labels sort proofs across projects, and each project's page filters by them. Anyone with access can check an approval certificate against the live record on its verification page. Admins set the default workflow and reminders for everyone, and retention rules that archive quiet projects, remove previews of archived ones, and (only if you opt in) delete them; legal hold exempts a project.
 
+## 11. Bring your history, connect your tools
+
+| Import with a preview first              | Bots, webhooks and the chat command                  |
+| ---------------------------------------- | ---------------------------------------------------- |
+| ![Import](images/screenshots/import.png) | ![Integrations](images/screenshots/integrations.png) |
+
+Bring existing work in from a .zip of your folders (files named `poster_v2`, `flyer-r3` or `card_003` become versions of one proof), or from Ziflow or Frame.io with your own account's credential. The preview shows what comes across, who becomes a guest and what can't come across, before anything is created. Comments keep their authors and times, and imported decisions stay on the record with the file's SHA-256. The report lists what was skipped and why, and one click undoes the whole import. See [moving to OpenProof](migration.md).
+
+Scripts and CI use scoped API tokens and the `oproof upload` command (`--match-name` adds the next version to the right proof). Bots are accounts for services, with only the permissions you give them. Signed webhooks tell other systems when versions arrive, comments are posted or proofs are approved, with retries and a delivery log. In OpenChat, `/proof inbox` lists what's waiting for you, and `/proof approve` opens the proof ready to confirm.
+
 ## More screenshots
 
 | Dark theme                           | On a phone                               | Keyboard placement                           |
@@ -134,9 +145,9 @@ Press Ctrl+K (⌘K on a Mac) anywhere to jump to a project, a proof, a comment o
 
 ## Coming next
 
-| Milestone | What                                                                             |
-| --------- | -------------------------------------------------------------------------------- |
-| M5        | Scoped API tokens, webhooks, a CLI uploader, importers from other proofing tools |
+| Milestone | What                                                                                                                                 |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| M6        | Release 1.0: sample project and onboarding polish, installable web app, accessibility audit, security review, signed images and SBOM |
 
 The [build plan](PLAN.md) has the details.
 

@@ -937,3 +937,6 @@ fieldset > legend {
     min-height: 44px;
   }
 }
+.secret-box .btn {
+  font-family: var(--font-sans);
+}
