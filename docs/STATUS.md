@@ -10,7 +10,7 @@ Every Claude Code session reads this first and updates it last. Newest entries a
 | Proof  | M1        | done (CI green, merged 2026-12-03) |
 | Proof  | M2        | done (CI green, merged 2026-12-04) |
 | Proof  | M3        | done (CI green, merged 2026-12-07) |
-| Proof  | M4        | done (CI green, PR #7 open)        |
+| Proof  | M4        | done (CI green, merged 2026-12-08) |
 
 ## Decisions needed from the owner
 
@@ -23,7 +23,7 @@ Every Claude Code session reads this first and updates it last. Newest entries a
 - [ ] **Sample project** (setup wizard opt-in, stored since M0): seeding it is scheduled with onboarding polish in M6. Say if you want it sooner.
 - [ ] **ADR 0012 (review-loop policies), proposed in M2.** Nine choices the PRD doesn't settle, all implemented and easy to change. The two with most effect: a new version reopens an approved review, and guests whose links were copied by staff (no email configured) must confirm their email by code before deciding. Also: Web Push is off until the operator sets `OPROOF_WEB_PUSH=true`, and the OpenChat webhook refuses private addresses unless the operator lists the host.
 - [ ] **ADR 0013 (media review policies), proposed in M3.** Twelve choices the PRD and the codec ADR don't settle, all implemented and easy to change. The ones with most effect: anyone who can see a video can play it (and so capture it) even with downloads off; any teammate's browser may prepare previews (session, not a separate token); J/K/L are the transport on video, so comment navigation there is `[` / `]`.
-- [ ] **ADR 0014 (workflow and compliance policies), proposed in M4.** Eighteen choices the PRD doesn't settle, all implemented. The ones with most effect: each person reviews in one stage; reminders go a day before, on the day, every two days after (five at most) and escalate after three days; on-behalf decisions need a reason and show who recorded them; certificates and the activity timeline are for internal people only; retention is off by default except IP truncation after 365 days; backups include the generated secret (with a warning); import creates unknown people as deactivated accounts.
+- [x] **ADR 0014 (workflow and compliance policies), proposed in M4. Accepted 2026-12-08.** Eighteen choices the PRD doesn't settle, all implemented. The ones with most effect: each person reviews in one stage; reminders go a day before, on the day, every two days after (five at most) and escalate after three days; on-behalf decisions need a reason and show who recorded them; certificates and the activity timeline are for internal people only; retention is off by default except IP truncation after 365 days; backups include the generated secret (with a warning); import creates unknown people as deactivated accounts.
 - [ ] **Third-party name in an error message.** The PSD fix instruction says "In Photoshop, turn on Maximize Compatibility" (the brand corpus §2 example, word for word), but `apps/web/src/lib/renderErrors.ts` isn't on the nominative allowlist (§6). It carries a `brand-check-ignore`. Proposed corpus change at the next suite sync: allow error-message fix instructions that name the authoring app, or add the path to the allowlist.
 - [ ] **"magic" is a banned word**, but the PRD calls guest sign-in links "magic links". The UI will say "sign-in link"; confirm.
 

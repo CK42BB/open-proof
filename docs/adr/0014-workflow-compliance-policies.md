@@ -1,6 +1,6 @@
 # 14. Workflow and compliance policies not settled by the PRD
 
-- **Status:** Proposed (drafted in M4, 2026-12-07; waiting for the owner)
+- **Status:** Accepted (2026-12-08)
 - **Date:** 2026-12-07
 
 ## Context
