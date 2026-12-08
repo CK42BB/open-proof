@@ -14,7 +14,7 @@
   <a href="https://github.com/CK42BB/open-proof/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/CK42BB/open-proof/actions/workflows/ci.yml/badge.svg"></a>
 </p>
 
-> **Status: early preview (milestone M4).** Projects, uploads, the viewer, comments, versions, external reviewers, multi-stage approvals with a decision record and certificates, notifications, compare with difference views, frame-accurate video and audio review, search, labels, retention, and backup, restore and export work today. API tokens, webhooks and importers arrive in M5. See the [build plan](docs/PLAN.md) and [status](docs/STATUS.md).
+> **Status: early preview (milestone M5).** Projects, uploads, the viewer, comments, versions, external reviewers, multi-stage approvals with a decision record and certificates, notifications, compare with difference views, frame-accurate video and audio review, search, labels, retention, backup and export, scoped API tokens, webhooks, CLI uploads from CI, and importing from a .zip or another review service all work today. Release 1.0 (M6) adds onboarding polish, an accessibility audit and a security review. See the [build plan](docs/PLAN.md) and [status](docs/STATUS.md).
 
 ---
 
@@ -52,15 +52,17 @@ OpenProof is part of the Open Suite, a family of independent, self-hosted produc
 | **Identity**         | Invites, OpenID Connect SSO (Microsoft Entra ID, Google Workspace, Okta, Keycloak, Authentik…), TOTP two-factor that admins can require, session management                                                                                                                                                                                                                     |
 | **Admin & safety**   | Admin console, audit log, strict CSP, every uploaded file prepared in a separate, resource-limited worker, rate limits, `oproof doctor` health checks, retention with legal hold, optional Prometheus metrics                                                                                                                                                                   |
 | **Your data**        | `oproof backup` and `restore` (also SQLite → PostgreSQL), `oproof export` and `import` in a documented format that keeps decision records identical                                                                                                                                                                                                                             |
-| **API**              | REST API with an OpenAPI document, realtime WebSocket events, standard tus uploads for scripts and render farms                                                                                                                                                                                                                                                                 |
+| **Import**           | Bring projects in from a .zip of your folders (versions recognized by file name) or from Ziflow and Frame.io with your own credential; comments, authors and decisions kept; preview first, a report, and one-click undo                                                                                                                                                        |
+| **API & automation** | REST API with an OpenAPI document, scoped API tokens and bot accounts, signed webhooks with retries, `oproof upload` for CI, realtime WebSocket events, standard tus uploads, and a `/proof` command for OpenChat                                                                                                                                                               |
 
 ## Screenshots
 
-|                                                                                                                                  |                                                                                                                                         |
-| -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| [![Viewer](docs/images/screenshots/viewer.png)](docs/features.md#1-comment-on-the-exact-spot)<br>**Comment on the exact spot**   | [![Versions](docs/images/screenshots/versions.png)](docs/features.md#2-versions-that-remember)<br>**Open comments follow each version** |
-| [![PDF](docs/images/screenshots/pdf.png)](docs/features.md#3-pdfs-and-large-images)<br>**Vector PDFs, page by page**             | [![Zoom](docs/images/screenshots/zoom.png)](docs/features.md#3-pdfs-and-large-images)<br>**Sharp at any zoom**                          |
-| [![Projects](docs/images/screenshots/project.png)](docs/features.md#4-projects-and-uploads)<br>**Projects, folders and uploads** | [![Dark mode](docs/images/screenshots/dark.png)](docs/features.md#more-screenshots)<br>**Dark mode, keyboard and mobile**               |
+|                                                                                                                                                        |                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [![Viewer](docs/images/screenshots/viewer.png)](docs/features.md#1-comment-on-the-exact-spot)<br>**Comment on the exact spot**                         | [![Versions](docs/images/screenshots/versions.png)](docs/features.md#2-versions-that-remember)<br>**Open comments follow each version**                       |
+| [![PDF](docs/images/screenshots/pdf.png)](docs/features.md#3-pdfs-and-large-images)<br>**Vector PDFs, page by page**                                   | [![Zoom](docs/images/screenshots/zoom.png)](docs/features.md#3-pdfs-and-large-images)<br>**Sharp at any zoom**                                                |
+| [![Projects](docs/images/screenshots/project.png)](docs/features.md#4-projects-and-uploads)<br>**Projects, folders and uploads**                       | [![Dark mode](docs/images/screenshots/dark.png)](docs/features.md#more-screenshots)<br>**Dark mode, keyboard and mobile**                                     |
+| [![Import](docs/images/screenshots/import.png)](docs/features.md#11-bring-your-history-connect-your-tools)<br>**Import with a preview, undo any time** | [![Integrations](docs/images/screenshots/integrations.png)](docs/features.md#11-bring-your-history-connect-your-tools)<br>**Tokens, bots, webhooks and chat** |
 
 See the full **[feature tour](docs/features.md)**.
 
@@ -114,7 +116,9 @@ pnpm build && pnpm screenshots   # regenerate the screenshots in docs/images
 | [Feature tour](docs/features.md)           | See everything OpenProof does, with screenshots     |
 | [User guide](docs/user-guide.md)           | Review files, comment, and upload new versions      |
 | [Admin guide](docs/admin-guide.md)         | Configure, secure, back up and upgrade an instance  |
+| [Moving to OpenProof](docs/migration.md)   | Import a .zip or another review service's projects  |
 | [API](docs/api/README.md)                  | Automate OpenProof with the REST and WebSocket APIs |
+| [Webhooks](docs/api/webhooks.md)           | Receive signed events in another system             |
 | [Architecture](docs/architecture.md)       | Understand how the code is organized                |
 | [Development](docs/development.md)         | Run the code, add a feature, write tests            |
 | [Product requirements](docs/PRD.md)        | See the full scope and the decisions behind it      |

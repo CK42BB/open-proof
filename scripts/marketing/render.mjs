@@ -38,7 +38,7 @@ const hero = page(
      <div class="brand"><span>${mark(glyphs.proof)}</span>${product.name}</div>
      <h1>Creative review<br>you own.</h1>
      <p class="sub">Comment on the exact spot, keep every version and conversation, and run it in one container for your whole team.</p>
-     <div class="chips"><span class="chip">Open source · AGPL</span><span class="chip">Self-hosted</span><span class="chip">No per-seat fees</span></div>
+     <div class="chips"><span class="chip">Open source · AGPL</span><span class="chip">Self-hosted</span><span class="chip">No per-seat fees</span><span class="chip">Bring your review history</span></div>
    </div>
    <div class="frame" style="left:760px;top:110px;width:980px"><img src="${shot('viewer')}"></div>
    <div class="frame" style="left:1290px;top:470px;width:230px;border-radius:22px"><img src="${shot('mobile')}"></div>`,

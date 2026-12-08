@@ -5,6 +5,8 @@ import { execFileSync, spawn } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+import { crc32 } from 'node:zlib';
 import { chromium } from '@playwright/test';
 import { product } from '@opensuite/brand';
 
@@ -61,6 +63,45 @@ async function signIn({ theme = 'light', viewport = { width: 1440, height: 900 }
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.getByRole('heading', { name: 'Projects', level: 1 }).waitFor();
   return page;
+}
+
+/** A stored (uncompressed) .zip, enough for the import screenshot. */
+function zip(entries) {
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  for (const { name, data } of entries) {
+    const n = Buffer.from(name);
+    const head = Buffer.alloc(30);
+    head.writeUInt32LE(0x04034b50, 0);
+    head.writeUInt16LE(20, 4);
+    head.writeUInt16LE(0x0800, 6);
+    head.writeUInt32LE(crc32(data) >>> 0, 14);
+    head.writeUInt32LE(data.length, 18);
+    head.writeUInt32LE(data.length, 22);
+    head.writeUInt16LE(n.length, 26);
+    parts.push(head, n, data);
+    const c = Buffer.alloc(46);
+    c.writeUInt32LE(0x02014b50, 0);
+    c.writeUInt16LE(20, 4);
+    c.writeUInt16LE(20, 6);
+    c.writeUInt16LE(0x0800, 8);
+    c.writeUInt32LE(crc32(data) >>> 0, 16);
+    c.writeUInt32LE(data.length, 20);
+    c.writeUInt32LE(data.length, 24);
+    c.writeUInt16LE(n.length, 28);
+    c.writeUInt32LE(offset, 42);
+    central.push(c, n);
+    offset += 30 + n.length + data.length;
+  }
+  const cd = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(cd.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...parts, cd, end]);
 }
 
 async function shot(page, name) {
@@ -292,6 +333,57 @@ try {
 
   await page.goto(`${base}/admin/people`);
   await shot(page, 'admin');
+
+  // Integrations: a bot for the build server and a webhook (nothing is sent while capturing).
+  const csrf = { [product.csrfHeader]: '1' };
+  const bot = await page.request.post(`${base}/api/v1/bots`, {
+    headers: csrf,
+    data: { name: 'Build server', description: 'Uploads each night’s banner builds' },
+  });
+  await page.request.post(`${base}/api/v1/bots/${(await bot.json()).user.id}/tokens`, {
+    headers: csrf,
+    data: { name: 'CI', scopes: ['proofs:write'], expiresInDays: 365 },
+  });
+  await page.request.post(`${base}/api/v1/webhooks`, {
+    headers: csrf,
+    data: {
+      name: 'Traffic desk',
+      url: 'https://traffic.harrowpine.example/hooks/proof',
+      events: ['proof.approved', 'decision.created', 'version.created'],
+      projectId: null,
+    },
+  });
+  await page.goto(`${base}/admin/integrations`);
+  await page.getByText('Traffic desk', { exact: true }).waitFor();
+  await shot(page, 'integrations');
+
+  // Import: the preview of a .zip export, before anything is created.
+  const sharp = createRequire(path.join(ROOT, 'apps/server/package.json'))('sharp');
+  const img = (color) =>
+    sharp({ create: { width: 800, height: 600, channels: 3, background: color } })
+      .png()
+      .toBuffer();
+  const [a, b, c, d] = await Promise.all(['#c8553d', '#2f6690', '#f2a541', '#3a7d44'].map(img));
+  const up = await page.request.post(
+    `${base}/api/v1/imports/archive?name=Studio%20archive%202025`,
+    {
+      headers: { ...csrf, 'content-type': 'application/zip' },
+      data: zip([
+        { name: 'Northfield Library/Posters/reading-week_v1.png', data: a },
+        { name: 'Northfield Library/Posters/reading-week_v2.png', data: b },
+        { name: 'Northfield Library/Posters/reading-week_v3.png', data: c },
+        { name: 'Northfield Library/members-card.png', data: d },
+        { name: 'Coastline Ferries/timetable-r1.png', data: b },
+        { name: 'Coastline Ferries/timetable-r2.png', data: c },
+        { name: 'Coastline Ferries/notes.txt', data: Buffer.from('call the printer') },
+      ]),
+    },
+  );
+  const importId = (await up.json()).id;
+  await page.goto(`${base}/admin/import/${importId}`);
+  await page.getByRole('heading', { name: 'Preview' }).waitFor();
+  await page.locator('details').filter({ hasText: 'reading-week' }).locator('summary').click();
+  await shot(page, 'import');
   await page.context().close();
 
   const dark = await signIn({ theme: 'dark' });
