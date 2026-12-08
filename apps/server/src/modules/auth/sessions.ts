@@ -2,6 +2,7 @@
 // Ported from Chat apps/server/src/modules/auth/sessions.ts @ 6faa2f5. Cookie name from the brand corpus.
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { product } from '@opensuite/brand';
+import { API_SCOPES } from '@opensuite/proof-shared';
 import type { Ctx } from '../../context.js';
 import { json } from '../../db/index.js';
 import { randomToken, sha256 } from '../../lib/crypto.js';
@@ -52,6 +53,17 @@ export function clearSessionCookie(ctx: Ctx, reply: FastifyReply) {
   });
 }
 
+/** Scopes as stored, with the coarse names of earlier builds mapped to today's. */
+export function normalizeScopes(stored: string[]): ApiScope[] {
+  const out = new Set<ApiScope>();
+  for (const s of stored) {
+    if (s === 'read') out.add('proofs:read').add('decisions:read');
+    else if (s === 'write') out.add('proofs:write').add('comments:write');
+    else if ((API_SCOPES as readonly string[]).includes(s)) out.add(s as ApiScope);
+  }
+  return [...out];
+}
+
 /** Resolve the caller from a session cookie or `Authorization: Bearer <token>`. */
 export async function resolveAuth(ctx: Ctx, req: FastifyRequest): Promise<AuthInfo | null> {
   const header = req.headers.authorization;
@@ -83,7 +95,7 @@ export async function resolveAuth(ctx: Ctx, req: FastifyRequest): Promise<AuthIn
       user,
       sessionId: null,
       tokenId: token_id,
-      scopes: json<ApiScope[]>(token_scopes, ['read']),
+      scopes: normalizeScopes(json<string[]>(token_scopes, [])),
     };
   }
   const cookie = req.cookies?.[SESSION_COOKIE];

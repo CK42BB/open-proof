@@ -63,7 +63,15 @@ function guardedLookup(allowPrivate: boolean): typeof dnsLookup {
 export function safePostJson(
   url: string,
   body: unknown,
-  o: { allowPrivateHosts?: string[]; timeoutMs?: number; userAgent?: string } = {},
+  o: {
+    allowPrivateHosts?: string[];
+    timeoutMs?: number;
+    userAgent?: string;
+    /** Extra request headers (webhook signatures). */
+    headers?: Record<string, string>;
+    /** Send this exact text instead of serializing `body` (a signature covers these bytes). */
+    rawBody?: string;
+  } = {},
 ): Promise<number> {
   const target = new URL(url);
   if (target.protocol !== 'http:' && target.protocol !== 'https:')
@@ -72,7 +80,7 @@ export function safePostJson(
   const allowPrivate = (o.allowPrivateHosts ?? []).map((h) => h.toLowerCase()).includes(host);
   if (net.isIP(host) && isPrivateAddress(host) && !allowPrivate)
     return Promise.reject(new Error('Blocked address'));
-  const payload = Buffer.from(JSON.stringify(body));
+  const payload = Buffer.from(o.rawBody ?? JSON.stringify(body));
   return new Promise((resolve, reject) => {
     const mod = target.protocol === 'https:' ? https : http;
     const req = mod.request(
@@ -85,6 +93,7 @@ export function safePostJson(
           'content-type': 'application/json',
           'content-length': String(payload.length),
           'user-agent': o.userAgent ?? 'OpenSuite/1.0',
+          ...o.headers,
         },
       },
       (res) => {

@@ -338,6 +338,7 @@ async function main() {
             recovery_codes: null,
             preferences: '{}',
             bot_owner_id: null,
+            bot_description: '',
             deactivated_at: null,
             last_seen_at: null,
             created_at: nowIso(),

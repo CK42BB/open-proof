@@ -213,6 +213,7 @@ export function workflowRoutes(app: FastifyInstance, ctx: Ctx) {
   route(app, ctx, {
     method: 'POST',
     url: '/proofs/:id/decisions',
+    scope: 'decisions:write',
     summary:
       'Record your decision on the current version. Approving with open comments needs confirmOpenComments (409 open_comments otherwise)',
     tags: ['review'],
@@ -228,6 +229,7 @@ export function workflowRoutes(app: FastifyInstance, ctx: Ctx) {
   route(app, ctx, {
     method: 'GET',
     url: '/proofs/:id/decisions',
+    scope: 'decisions:read',
     summary:
       'The decision record (append-only): version hash, who, when, open comments; guests see their own',
     tags: ['review'],
@@ -308,6 +310,7 @@ export function workflowRoutes(app: FastifyInstance, ctx: Ctx) {
   route(app, ctx, {
     method: 'POST',
     url: '/proofs/:id/decisions/on-behalf',
+    scope: 'decisions:write',
     summary:
       'Record a decision a reviewer gave by phone or email; the record says who recorded it and why',
     tags: ['review'],

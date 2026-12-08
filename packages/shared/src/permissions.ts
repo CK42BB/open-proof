@@ -254,3 +254,36 @@ export const canManageProjectTemplates = (a: Actor, p: ProjectAccess) =>
 
 /** Labelling a proof is editing project content. */
 export const canLabelProof = (a: Actor, p: ProjectAccess) => canEditProjectContent(a, p);
+
+// ----- API tokens (PRD I-3, ADR 0015) -----
+
+/**
+ * What an API token may do. `decisions:write` isn't in the PRD's list: without it, any token
+ * that can upload could also approve. Session sign-ins have every scope.
+ */
+export const API_SCOPES = [
+  'proofs:read',
+  'proofs:write',
+  'comments:write',
+  'decisions:read',
+  'decisions:write',
+  'admin',
+] as const;
+export type ApiScope = (typeof API_SCOPES)[number];
+
+/** Does a token with `held` scopes satisfy a route that needs `required`? */
+export function tokenAllows(held: readonly string[], required: ApiScope) {
+  if (held.includes('admin') || held.includes(required)) return true;
+  if (required === 'proofs:read') return held.includes('proofs:write');
+  if (required === 'decisions:read') return held.includes('decisions:write');
+  return false;
+}
+
+/** Scopes a person may put on a token they create (for themselves or for a bot). */
+export function canGrantScopes(a: Actor, scopes: readonly ApiScope[], forBot: boolean) {
+  if (!active(a) || isBot(a)) return false;
+  if (forBot && !isAdmin(a)) return false;
+  // Bots never hold `admin`: a leaked bot token must not be able to change the org.
+  if (scopes.includes('admin')) return !forBot && isAdmin(a);
+  return true;
+}

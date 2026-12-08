@@ -15,6 +15,7 @@ import { kindFor, publishProof, renditionPrefix, versionDto } from '../proofs/se
 import { killAllWorkers, runIsolated } from './runner.js';
 import { rendererFor, type Format } from './sniff.js';
 import { RenderError, TRANSIENT, type OutFile, type RenderOutput } from './types.js';
+import { webhookEvents } from '../integrations/events.js';
 
 /** Total attempts for a transient failure (a timeout or a crash gets one more try). */
 export const MAX_ATTEMPTS = 2;
@@ -308,6 +309,7 @@ export class RenderQueue {
     const { ctx } = this;
     const v = await versionDto(ctx, versionId);
     await publishToProof(ctx, proof, 'render.ready', { version: v });
+    await webhookEvents.versionEvent(ctx, 'render.ready', versionId);
     await publishProof(ctx, proof.id, 'proof.updated');
     for (const hook of this.hooks)
       await hook(versionId).catch((err) => ctx.log.error({ err, versionId }, 'render hook failed'));
@@ -345,6 +347,7 @@ export class RenderQueue {
       'render.failed',
       { version: v },
     );
+    await webhookEvents.versionEvent(this.ctx, 'render.failed', version.id);
     await publishProof(this.ctx, version.proof_id, 'proof.updated');
   }
 

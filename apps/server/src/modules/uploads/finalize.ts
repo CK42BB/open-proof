@@ -16,6 +16,7 @@ import { versionUploaded } from '../workflow/service.js';
 import { projectFor } from '../projects/service.js';
 import { kindFor, proofDto, publishProof, sourceKey, versionDto } from '../proofs/service.js';
 import { classify } from '../render/sniff.js';
+import { webhookEvents } from '../integrations/events.js';
 
 export const UPLOAD_ERRORS = {
   unsupported_format:
@@ -202,6 +203,11 @@ export async function finalizeUpload(
     .where('id', '=', row.id)
     .execute();
 
+  await webhookEvents.versionEvent(
+    ctx,
+    isNewProof ? 'proof.created' : 'version.created',
+    versionId,
+  );
   await noteActivity(ctx, {
     projectId: row.project_id,
     proofId,

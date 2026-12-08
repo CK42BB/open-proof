@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Request-body schemas. The server validates with these; clients may use them for forms.
 import { z } from 'zod';
+import { API_SCOPES } from './permissions.js';
 import { Shape } from './geometry.js';
 
 export const password = z.string().min(10, 'Passwords must be at least 10 characters').max(256);
@@ -408,3 +409,104 @@ export const PushSubscriptionInput = z.object({
 
 export const ReadNotificationsInput = z.object({ ids: z.array(id).max(500).optional() });
 export const FollowInput = z.object({ following: z.boolean() });
+
+// ----- Integrations (M5): API tokens, bot accounts, webhooks (PRD I-3, I-4) -----
+
+export const apiScope = z.enum(API_SCOPES);
+export const CreateTokenInput = z.object({
+  name: z.string().trim().min(1, 'Name the token').max(80),
+  scopes: z.array(apiScope).min(1, 'Choose at least one scope').max(API_SCOPES.length),
+  /** Null: never expires. */
+  expiresInDays: z.number().int().min(1).max(3650).nullable().default(90),
+});
+export const CreateBotInput = z.object({
+  name: displayName,
+  description: z.string().trim().max(300).default(''),
+});
+export const UpdateBotInput = z
+  .object({ name: displayName, description: z.string().trim().max(300), active: z.boolean() })
+  .partial();
+
+export const WEBHOOK_EVENTS = [
+  'proof.created',
+  'version.created',
+  'render.ready',
+  'render.failed',
+  'comment.created',
+  'thread.resolved',
+  'decision.created',
+  'stage.completed',
+  'proof.approved',
+] as const;
+export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
+export const webhookEvent = z.enum(WEBHOOK_EVENTS);
+export const CreateWebhookInput = z.object({
+  name: z.string().trim().min(1, 'Name the webhook').max(80),
+  url: z.url({ protocol: /^https?$/ }).max(2000),
+  events: z.array(webhookEvent).min(1, 'Choose at least one event').max(WEBHOOK_EVENTS.length),
+  /** Null: every project. */
+  projectId: id.nullable().default(null),
+});
+export const UpdateWebhookInput = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    url: z.url({ protocol: /^https?$/ }).max(2000),
+    events: z.array(webhookEvent).min(1).max(WEBHOOK_EVENTS.length),
+    projectId: id.nullable(),
+    active: z.boolean(),
+  })
+  .partial();
+
+// ----- Chat slash command (PRD I-6) -----
+
+export const ChatSettingsInput = z.object({
+  /** The signing secret Chat showed when the admin registered `/proof`. Empty turns it off. */
+  slashSecret: z.string().trim().max(200),
+});
+/** Chat's custom slash command payload (OpenChat docs/api: "Slash command payload"). */
+export const ChatCommandPayload = z.object({
+  command: z.string().max(64),
+  text: z.string().max(4000).default(''),
+  user_id: z.string().min(1).max(64),
+  user_name: z.string().max(120).default(''),
+  channel_id: z.string().max(64).optional(),
+  channel_name: z.string().max(120).optional(),
+  thread_root_id: z.string().max(64).nullable().optional(),
+});
+export const LinkChatInput = z.object({ code: z.string().min(16).max(400) });
+
+// ----- Import (PRD §6.13, §9) -----
+
+export const IMPORT_SOURCES = ['archive', 'ziflow', 'frameio'] as const;
+export type ImportSource = (typeof IMPORT_SOURCES)[number];
+export const importSource = z.enum(IMPORT_SOURCES);
+
+/** Version grouping patterns for archive import; each needs a name group and a number group. */
+export const DEFAULT_VERSION_PATTERNS = [
+  '^(?<name>.+?)[ _-]?v(?<n>\\d+)$',
+  '^(?<name>.+?)[ _-]r(?<n>\\d+)$',
+  '^(?<name>.+?)_(?<n>\\d{3})$',
+] as const;
+
+export const StartVendorImportInput = z.object({
+  source: z.enum(['ziflow', 'frameio']),
+  name: z.string().trim().min(1).max(120).optional(),
+  /** Ziflow: the API key. Frame.io: an access token from the customer's own OAuth credential. */
+  credential: z.string().trim().min(8, 'Paste the key').max(4000),
+  /** Frame.io: refresh token and client id/secret, so long imports can renew access. */
+  refreshToken: z.string().trim().max(4000).optional(),
+  clientId: z.string().trim().max(200).optional(),
+  clientSecret: z.string().trim().max(400).optional(),
+});
+export const UpdateImportInput = z
+  .object({
+    /** Archive: replace the grouping patterns and re-run the preview. */
+    versionPatterns: z.array(z.string().min(3).max(200)).min(1).max(10),
+    /** Source project ids to bring in (default: all). */
+    projects: z.array(z.string().max(200)).max(5000),
+    /** Source person key (email or vendor id) → 'guest' | 'skip' | a user id here. */
+    people: z.record(z.string().max(320), z.string().max(64)),
+    /** Archive: put everything into this existing project instead of one per top folder. */
+    intoProjectId: id.nullable(),
+  })
+  .partial();

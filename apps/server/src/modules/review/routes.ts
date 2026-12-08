@@ -47,6 +47,7 @@ import {
   threadDto,
   toComment,
 } from './service.js';
+import { webhookEvents } from '../integrations/events.js';
 
 const isOrgAdmin = (p: Principal) =>
   p.type === 'user' && (p.user.role === 'owner' || p.user.role === 'admin');
@@ -159,6 +160,7 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
   route(app, ctx, {
     method: 'POST',
     url: '/versions/:id/threads',
+    scope: 'comments:write',
     summary: 'Start a thread: a pin or a shape on a page, or a general comment',
     tags: ['review'],
     guests: true,
@@ -205,6 +207,7 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
   route(app, ctx, {
     method: 'PATCH',
     url: '/threads/:id',
+    scope: 'comments:write',
     summary: 'Resolve or reopen a thread, change its visibility, color or position',
     tags: ['review'],
     body: UpdateThreadInput,
@@ -285,6 +288,7 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
   route(app, ctx, {
     method: 'POST',
     url: '/threads/:id/comments',
+    scope: 'comments:write',
     summary: 'Reply to a thread',
     tags: ['review'],
     guests: true,
@@ -318,6 +322,7 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
         await publishThread(ctx, tc.proof, 'thread.updated', await threadDto(ctx, tc.thread.id));
       }
       const comment = toComment(row);
+      await webhookEvents.comment(ctx, row.id);
       await publishToProof(
         ctx,
         tc.proof,
@@ -360,6 +365,7 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
   route(app, ctx, {
     method: 'PATCH',
     url: '/comments/:id',
+    scope: 'comments:write',
     summary: 'Edit your comment (earlier text is kept; the comment shows as edited)',
     tags: ['review'],
     guests: true,
@@ -396,6 +402,7 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
   route(app, ctx, {
     method: 'DELETE',
     url: '/comments/:id',
+    scope: 'comments:write',
     summary: 'Delete a comment (a "deleted" marker stays so the conversation still reads)',
     tags: ['review'],
     guests: true,
@@ -464,6 +471,7 @@ export function reviewRoutes(app: FastifyInstance, ctx: Ctx) {
   route(app, ctx, {
     method: 'POST',
     url: '/versions/:id/carry-forward',
+    scope: 'comments:write',
     summary: 'Carry, resolve or leave behind each open thread from the previous version',
     tags: ['review'],
     body: CarryForwardInput,

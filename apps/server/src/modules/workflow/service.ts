@@ -66,6 +66,7 @@ import { createSignInLink, logLinkEvent, upsertGuest } from '../sharing/service.
 import { loadGuestSession } from '../sharing/sessions.js';
 import { grantFor, proofAccess, type ProofAccess } from '../proofs/access.js';
 import { publishProof } from '../proofs/service.js';
+import { webhookEvents } from '../integrations/events.js';
 
 type Db = Kysely<Database> | Transaction<Database>;
 
@@ -307,6 +308,7 @@ async function runEffects(ctx: Ctx, proof: ProofsTable, effects: Effect[], ec: E
             },
           );
         } else if (e.template === 'proof_approved') {
+          await webhookEvents.approved(ctx, proof.id);
           const to = [
             ...(await followersOf(ctx, proof.id, proof.owner_id)).map((id) => ({
               type: 'user' as const,
@@ -351,6 +353,8 @@ async function runEffects(ctx: Ctx, proof: ProofsTable, effects: Effect[], ec: E
       }
       case 'stage_started':
       case 'stage_completed': {
+        if (e.type === 'stage_completed')
+          await webhookEvents.stageCompleted(ctx, proof.id, e.stageId, e.outcome);
         const st = await ctx.db
           .selectFrom('proof_stages')
           .select(['name', 'position'])
@@ -1684,6 +1688,7 @@ async function commitDecision(
     },
   );
   await publishReview(ctx, proof.id);
+  await webhookEvents.decision(ctx, row.id);
   return toDecisionRecord(row, pa.principal.type === 'user', recorder);
 }
 

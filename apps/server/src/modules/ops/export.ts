@@ -401,6 +401,7 @@ export async function importData(env: OpsEnv, file: string): Promise<ImportRepor
             recovery_codes: null,
             preferences: '{}',
             bot_owner_id: null,
+            bot_description: '',
             deactivated_at: nowIso(),
             last_seen_at: null,
             created_at: nowIso(),

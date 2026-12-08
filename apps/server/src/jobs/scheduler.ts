@@ -8,6 +8,7 @@ import { nowIso } from '../lib/time.js';
 import { indexPdfText } from '../modules/search/service.js';
 import { runRetention } from './retention.js';
 import { sendReminders } from './workflow.js';
+import { webhookTick } from '../modules/integrations/webhooks.js';
 
 export async function cleanupExpired(ctx: Ctx) {
   const now = nowIso();
@@ -30,6 +31,7 @@ interface Job {
 const JOBS: Job[] = [
   { name: 'cleanup-expired', everyMs: 60 * 60_000, run: cleanupExpired },
   { name: 'email-digests', everyMs: 60_000, run: sendDigests },
+  { name: 'webhook-deliveries', everyMs: 30_000, run: webhookTick },
   {
     name: 'cleanup-uploads',
     everyMs: 60 * 60_000,

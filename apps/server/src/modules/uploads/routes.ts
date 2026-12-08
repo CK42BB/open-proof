@@ -23,7 +23,7 @@ import {
   tooLarge,
 } from '../../lib/errors.js';
 import { ulid } from '../../lib/ids.js';
-import { formatZodError, route } from '../../lib/route.js';
+import { formatZodError, requireTokenScope, route } from '../../lib/route.js';
 import { nowIso } from '../../lib/time.js';
 import { folderIn, projectFor } from '../projects/service.js';
 import { proofFor } from '../proofs/service.js';
@@ -182,6 +182,7 @@ export function uploadRoutes(app: FastifyInstance, ctx: Ctx) {
       summary: 'tus capabilities (Tus-Version, Tus-Extension, Tus-Max-Size)',
       tags: ['uploads'],
       auth: 'none',
+      scope: 'proofs:write',
     },
     {
       method: 'HEAD',
@@ -189,11 +190,13 @@ export function uploadRoutes(app: FastifyInstance, ctx: Ctx) {
       summary: 'Current offset of one of your uploads (tus resume)',
       tags: ['uploads'],
       auth: 'user',
+      scope: 'proofs:write',
     },
   );
 
   app.head('/uploads/:id', async (req, reply) => {
     if (!req.auth) return reply.code(401).send();
+    requireTokenScope(req.auth, 'proofs:write');
     const row = await ctx.db
       .selectFrom('uploads')
       .selectAll()
