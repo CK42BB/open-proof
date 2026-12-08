@@ -31,6 +31,7 @@ import { nowIso } from '../../lib/time.js';
 import type { Principal } from '../../lib/principal.js';
 import { publishToProof } from '../../realtime/publish.js';
 import { proofAccess, type ProofAccess } from '../proofs/access.js';
+import { webhookEvents } from '../integrations/events.js';
 
 type ProofRef = Pick<ProofsTable, 'id' | 'project_id'>;
 
@@ -259,6 +260,7 @@ export async function createThread(
       author_id: author.id,
       created_at: now,
       updated_at: now,
+      approximate: 0,
     },
     {
       id: ulid(),
@@ -273,6 +275,7 @@ export async function createThread(
   );
   const thread = (await withComments(ctx, [row]))[0]!;
   await publishThread(ctx, proof, 'thread.created', thread);
+  if (thread.comments[0]) await webhookEvents.comment(ctx, thread.comments[0].id);
   return thread;
 }
 
@@ -306,6 +309,11 @@ export async function publishConversation(
 
 export async function setStatus(ctx: Ctx, rootId: string, status: ThreadStatus, userId: string) {
   const now = nowIso();
+  const before = await ctx.db
+    .selectFrom('threads')
+    .select('status')
+    .where('id', '=', rootId)
+    .executeTakeFirst();
   await ctx.db
     .updateTable('threads')
     .set({
@@ -317,6 +325,8 @@ export async function setStatus(ctx: Ctx, rootId: string, status: ThreadStatus, 
     })
     .where('root_id', '=', rootId)
     .execute();
+  if (status === 'resolved' && before?.status !== 'resolved')
+    await webhookEvents.threadResolved(ctx, rootId, userId);
 }
 
 // ----- Carry-forward (PRD A-7) -----

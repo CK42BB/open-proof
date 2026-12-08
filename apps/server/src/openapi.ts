@@ -46,12 +46,22 @@ export function buildOpenApi(routes: RouteDoc[], publicUrl: string) {
         },
       },
     };
+    const notes: string[] = [];
     if (r.auth === 'none') op.security = [];
-    if (r.auth === 'admin' || r.auth === 'owner') op.description = `Requires the ${r.auth} role.`;
+    if (r.auth === 'admin' || r.auth === 'owner') notes.push(`Requires the ${r.auth} role.`);
+    if (r.auth !== 'none') {
+      op['x-token-scope'] = r.scope;
+      notes.push(
+        r.scope === 'session'
+          ? 'Web sign-in only: API tokens can’t call this.'
+          : `API tokens need the \`${r.scope}\` scope.`,
+      );
+    }
     if (r.guests) {
-      op.description = 'External reviewers (guest sessions) can call this too, within their scope.';
+      notes.push('External reviewers (guest sessions) can call this too, within their scope.');
       op['x-guests'] = true;
     }
+    if (notes.length) op.description = notes.join(' ');
     if (r.body)
       op.requestBody = {
         required: true,

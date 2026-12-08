@@ -26,6 +26,7 @@ import {
   type ReviewState,
 } from '@opensuite/proof-shared';
 import type { Ctx } from '../../context.js';
+import type { UsersTable } from '../../db/schema.js';
 import { forbidden, notFound } from '../../lib/errors.js';
 import { route } from '../../lib/route.js';
 import { nowIso } from '../../lib/time.js';
@@ -213,6 +214,7 @@ export function workflowRoutes(app: FastifyInstance, ctx: Ctx) {
   route(app, ctx, {
     method: 'POST',
     url: '/proofs/:id/decisions',
+    scope: 'decisions:write',
     summary:
       'Record your decision on the current version. Approving with open comments needs confirmOpenComments (409 open_comments otherwise)',
     tags: ['review'],
@@ -228,6 +230,7 @@ export function workflowRoutes(app: FastifyInstance, ctx: Ctx) {
   route(app, ctx, {
     method: 'GET',
     url: '/proofs/:id/decisions',
+    scope: 'decisions:read',
     summary:
       'The decision record (append-only): version hash, who, when, open comments; guests see their own',
     tags: ['review'],
@@ -308,6 +311,7 @@ export function workflowRoutes(app: FastifyInstance, ctx: Ctx) {
   route(app, ctx, {
     method: 'POST',
     url: '/proofs/:id/decisions/on-behalf',
+    scope: 'decisions:write',
     summary:
       'Record a decision a reviewer gave by phone or email; the record says who recorded it and why',
     tags: ['review'],
@@ -355,119 +359,122 @@ export function workflowRoutes(app: FastifyInstance, ctx: Ctx) {
     url: '/me/reviews',
     summary: 'My reviews: proofs waiting for your decision, overdue first, then by due date',
     tags: ['review'],
-    handler: async ({ user }): Promise<{ items: MyReview[] }> => {
-      const rows = await ctx.db
-        .selectFrom('participants as pt')
-        .innerJoin('proofs', 'proofs.id', 'pt.proof_id')
-        .innerJoin('projects', 'projects.id', 'proofs.project_id')
-        .innerJoin('proof_stages as st', (j) =>
-          j.onRef('st.proof_id', '=', 'proofs.id').onRef('st.position', '=', 'pt.stage_position'),
-        )
-        .selectAll('proofs')
-        .select([
-          'projects.name as project_name',
-          'pt.role as my_role',
-          'st.id as stage_id',
-          'st.position as stage_position',
-          'st.name as stage_name',
-          'st.rule as stage_rule',
-          'st.quorum_n as stage_quorum',
-          'st.status as stage_status',
-          'st.outcome as stage_outcome',
-          'st.started_at as stage_started',
-          'st.due_at as stage_due',
-          'st.completed_at as stage_completed',
-          'st.deadline_hours as stage_deadline_hours',
-          'st.auto_start as stage_auto_start',
-          'st.lock_on_approve as stage_lock',
-          'st.reminders_json as stage_reminders',
-          'st.reminders_sent_json as stage_sent',
-        ])
-        .where('pt.principal_type', '=', 'user')
-        .where('pt.principal_id', '=', user.id)
-        .where('pt.role', 'in', ['reviewer', 'decision_maker'])
-        .where('st.status', '=', 'active')
-        .where('projects.status', '=', 'active')
-        .where('proofs.locked_at', 'is', null)
-        .where(({ not, exists, selectFrom }) =>
-          not(
-            exists(
-              selectFrom('decisions as d')
-                .select('d.id')
-                .whereRef('d.proof_id', '=', 'proofs.id')
-                .whereRef('d.version_id', '=', 'proofs.current_version_id')
-                .whereRef('d.stage_id', '=', 'st.id')
-                .where('d.principal_type', '=', 'user')
-                .where('d.principal_id', '=', user.id)
-                .where('d.superseded_by', 'is', null),
-            ),
-          ),
-        )
-        .limit(500)
-        .execute();
-      const proofs = new Map(
-        (
-          await toProofs(
-            ctx,
-            rows.map(
-              ({
-                project_name: _p,
-                my_role: _r,
-                stage_id: _s,
-                stage_position: _sp,
-                stage_name: _sn,
-                stage_rule: _sr,
-                stage_quorum: _sq,
-                stage_status: _ss,
-                stage_outcome: _so,
-                stage_started: _st,
-                stage_due: _sd,
-                stage_completed: _sc,
-                stage_deadline_hours: _sdh,
-                stage_auto_start: _sas,
-                stage_lock: _sl,
-                stage_reminders: _srm,
-                stage_sent: _sst,
-                ...p
-              }) => p,
-            ),
-          )
-        ).map((p) => [p.id, p]),
-      );
-      const now = nowIso();
-      const items: MyReview[] = rows.map((r) => ({
-        proof: proofs.get(r.id)!,
-        projectName: r.project_name,
-        role: r.my_role as MyReview['role'],
-        overdue: !!r.stage_due && r.stage_due < now,
-        stage: toStage({
-          id: r.stage_id,
-          proof_id: r.id,
-          position: r.stage_position,
-          name: r.stage_name,
-          rule: r.stage_rule,
-          quorum_n: r.stage_quorum,
-          status: r.stage_status,
-          outcome: r.stage_outcome,
-          started_at: r.stage_started,
-          due_at: r.stage_due,
-          completed_at: r.stage_completed,
-          deadline_hours: r.stage_deadline_hours,
-          auto_start: r.stage_auto_start,
-          lock_on_approve: r.stage_lock,
-          reminders_json: r.stage_reminders,
-          reminders_sent_json: r.stage_sent,
-        }),
-      }));
-      // Overdue first, then by due date (no date last), then oldest request first.
-      items.sort((a, b) => {
-        if (a.overdue !== b.overdue) return a.overdue ? -1 : 1;
-        const da = a.stage.dueAt ?? '9999';
-        const db = b.stage.dueAt ?? '9999';
-        if (da !== db) return da < db ? -1 : 1;
-        return (a.stage.startedAt ?? '') < (b.stage.startedAt ?? '') ? -1 : 1;
-      });
-      return { items };
-    },
+    handler: async ({ user }): Promise<{ items: MyReview[] }> => listMyReviews(ctx, user),
   });
+}
+
+/** My reviews (also used by the Chat slash command's `/proof inbox`). */
+export async function listMyReviews(ctx: Ctx, user: UsersTable): Promise<{ items: MyReview[] }> {
+  const rows = await ctx.db
+    .selectFrom('participants as pt')
+    .innerJoin('proofs', 'proofs.id', 'pt.proof_id')
+    .innerJoin('projects', 'projects.id', 'proofs.project_id')
+    .innerJoin('proof_stages as st', (j) =>
+      j.onRef('st.proof_id', '=', 'proofs.id').onRef('st.position', '=', 'pt.stage_position'),
+    )
+    .selectAll('proofs')
+    .select([
+      'projects.name as project_name',
+      'pt.role as my_role',
+      'st.id as stage_id',
+      'st.position as stage_position',
+      'st.name as stage_name',
+      'st.rule as stage_rule',
+      'st.quorum_n as stage_quorum',
+      'st.status as stage_status',
+      'st.outcome as stage_outcome',
+      'st.started_at as stage_started',
+      'st.due_at as stage_due',
+      'st.completed_at as stage_completed',
+      'st.deadline_hours as stage_deadline_hours',
+      'st.auto_start as stage_auto_start',
+      'st.lock_on_approve as stage_lock',
+      'st.reminders_json as stage_reminders',
+      'st.reminders_sent_json as stage_sent',
+    ])
+    .where('pt.principal_type', '=', 'user')
+    .where('pt.principal_id', '=', user.id)
+    .where('pt.role', 'in', ['reviewer', 'decision_maker'])
+    .where('st.status', '=', 'active')
+    .where('projects.status', '=', 'active')
+    .where('proofs.locked_at', 'is', null)
+    .where(({ not, exists, selectFrom }) =>
+      not(
+        exists(
+          selectFrom('decisions as d')
+            .select('d.id')
+            .whereRef('d.proof_id', '=', 'proofs.id')
+            .whereRef('d.version_id', '=', 'proofs.current_version_id')
+            .whereRef('d.stage_id', '=', 'st.id')
+            .where('d.principal_type', '=', 'user')
+            .where('d.principal_id', '=', user.id)
+            .where('d.superseded_by', 'is', null),
+        ),
+      ),
+    )
+    .limit(500)
+    .execute();
+  const proofs = new Map(
+    (
+      await toProofs(
+        ctx,
+        rows.map(
+          ({
+            project_name: _p,
+            my_role: _r,
+            stage_id: _s,
+            stage_position: _sp,
+            stage_name: _sn,
+            stage_rule: _sr,
+            stage_quorum: _sq,
+            stage_status: _ss,
+            stage_outcome: _so,
+            stage_started: _st,
+            stage_due: _sd,
+            stage_completed: _sc,
+            stage_deadline_hours: _sdh,
+            stage_auto_start: _sas,
+            stage_lock: _sl,
+            stage_reminders: _srm,
+            stage_sent: _sst,
+            ...p
+          }) => p,
+        ),
+      )
+    ).map((p) => [p.id, p]),
+  );
+  const now = nowIso();
+  const items: MyReview[] = rows.map((r) => ({
+    proof: proofs.get(r.id)!,
+    projectName: r.project_name,
+    role: r.my_role as MyReview['role'],
+    overdue: !!r.stage_due && r.stage_due < now,
+    stage: toStage({
+      id: r.stage_id,
+      proof_id: r.id,
+      position: r.stage_position,
+      name: r.stage_name,
+      rule: r.stage_rule,
+      quorum_n: r.stage_quorum,
+      status: r.stage_status,
+      outcome: r.stage_outcome,
+      started_at: r.stage_started,
+      due_at: r.stage_due,
+      completed_at: r.stage_completed,
+      deadline_hours: r.stage_deadline_hours,
+      auto_start: r.stage_auto_start,
+      lock_on_approve: r.stage_lock,
+      reminders_json: r.stage_reminders,
+      reminders_sent_json: r.stage_sent,
+    }),
+  }));
+  // Overdue first, then by due date (no date last), then oldest request first.
+  items.sort((a, b) => {
+    if (a.overdue !== b.overdue) return a.overdue ? -1 : 1;
+    const da = a.stage.dueAt ?? '9999';
+    const db = b.stage.dueAt ?? '9999';
+    if (da !== db) return da < db ? -1 : 1;
+    return (a.stage.startedAt ?? '') < (b.stage.startedAt ?? '') ? -1 : 1;
+  });
+  return { items };
 }

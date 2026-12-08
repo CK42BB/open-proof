@@ -2,7 +2,7 @@
 // The decision bar (PRD D-1, D-11, §10 "Guest decision: 1 click + confirm"): sticky under the
 // artwork for people asked to decide on the current version. Approving over open comments asks
 // first (Appendix B copy). After deciding it says what happens next.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Ban, CheckCircle2, CircleCheckBig, RotateCcw, ShieldCheck } from 'lucide-react';
 import type { Decision, DecisionRecord, ReviewState, Version } from '@opensuite/proof-shared';
 import { api, ApiError, errorMessage } from '../lib/api';
@@ -59,7 +59,10 @@ export function DecisionBar({
   meKey,
   onNeedsVerification,
   onReviewOpen,
+  suggested,
 }: {
+  /** From a link (the Chat `/proof approve` reply): which decision to offer first. Never sent by itself. */
+  suggested?: Decision | null;
   review: ReviewState;
   version: Version;
   meKey: string;
@@ -79,6 +82,11 @@ export function DecisionBar({
   const [focusTo, setFocusTo] = useState<'decided' | 'buttons' | null>(null);
   const decidedRef = useRef<HTMLElement>(null);
   const buttonsRef = useRef<HTMLDivElement>(null);
+  const offer = suggested && !mine && !review.me.blocker ? suggested : null;
+  const offerId = useId();
+  useEffect(() => {
+    if (offer) buttonsRef.current?.querySelector<HTMLButtonElement>(`.d-${offer}`)?.focus();
+  }, [offer]);
   useEffect(() => {
     if (focusTo === 'decided') decidedRef.current?.focus();
     if (focusTo === 'buttons') buttonsRef.current?.querySelector('button')?.focus();
@@ -179,6 +187,13 @@ export function DecisionBar({
         </div>
       ) : (
         <>
+          {offer && (
+            <p className="small" id={offerId}>
+              {t('Confirm your decision: {decision}. Nothing is recorded until you choose.', {
+                decision: DECISION_LABELS[offer](),
+              })}
+            </p>
+          )}
           <div
             ref={buttonsRef}
             className="decision-buttons"
@@ -191,7 +206,8 @@ export function DecisionBar({
                 <button
                   key={d}
                   type="button"
-                  className={`btn decision-btn d-${d}`}
+                  className={`btn decision-btn d-${d}${offer === d ? ' btn-primary' : ''}`}
+                  aria-describedby={offer === d ? offerId : undefined}
                   disabled={busy}
                   onClick={() => void send(d)}
                 >

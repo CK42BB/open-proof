@@ -21,6 +21,7 @@ import { publishToProof } from '../../realtime/publish.js';
 import type { VersionAccess } from '../proofs/access.js';
 import { kindFor, publishProof, renditionPrefix, versionDto } from '../proofs/service.js';
 import { rendererFor, type Format } from '../render/sniff.js';
+import { webhookEvents } from '../integrations/events.js';
 
 export const FILE_NAME = /^(poster|sprite|peaks)(?:-\d{1,4})?\.(webp|jpg|json)$/;
 export const IMAGE_TYPES = { webp: 'image/webp', jpg: 'image/jpeg' } as const;
@@ -267,5 +268,6 @@ export async function markUnplayable(ctx: Ctx, vc: VersionAccess, codec: string,
     .execute();
   const version = await versionDto(ctx, vc.version.id);
   await publishToProof(ctx, vc.proof, 'render.failed', { version });
+  await webhookEvents.versionEvent(ctx, 'render.failed', vc.version.id);
   await publishProof(ctx, vc.proof.id, 'proof.updated');
 }

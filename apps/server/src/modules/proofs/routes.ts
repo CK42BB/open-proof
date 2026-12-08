@@ -15,7 +15,7 @@ import { z } from 'zod';
 import { indexProof } from '../search/service.js';
 import type { Ctx } from '../../context.js';
 import { conflict, forbidden, HttpError, notFound } from '../../lib/errors.js';
-import { route } from '../../lib/route.js';
+import { requireTokenScope, route, type AuthInfo } from '../../lib/route.js';
 import { nowIso } from '../../lib/time.js';
 import { publishToProject } from '../../realtime/publish.js';
 import { userPrincipal, type Principal } from '../../lib/principal.js';
@@ -25,6 +25,7 @@ import { proofAccess, versionAccess } from './access.js';
 import { folderIn, projectFor } from '../projects/service.js';
 import {
   deleteProofFiles,
+  deleteProofRows,
   proofDto,
   proofFor,
   publishProof,
@@ -127,7 +128,7 @@ export function proofRoutes(app: FastifyInstance, ctx: Ctx) {
     handler: async ({ params, user, ip }) => {
       const pc = await proofFor(ctx, user, params.id!);
       if (!canEditProjectContent(pc.actor, pc.access)) throw forbidden();
-      await ctx.db.deleteFrom('proofs').where('id', '=', pc.proof.id).execute();
+      await deleteProofRows(ctx, [pc.proof.id]);
       await deleteProofFiles(ctx, pc.proof.id);
       await audit(ctx, {
         actorId: user.id,
@@ -207,6 +208,7 @@ export function proofRoutes(app: FastifyInstance, ctx: Ctx) {
       tags: ['proofs'],
       auth: 'user',
       guests: true,
+      scope: 'proofs:read',
     },
     {
       method: 'GET',
@@ -216,6 +218,7 @@ export function proofRoutes(app: FastifyInstance, ctx: Ctx) {
       tags: ['proofs'],
       auth: 'user',
       guests: true,
+      scope: 'proofs:read',
     },
     {
       method: 'GET',
@@ -225,6 +228,7 @@ export function proofRoutes(app: FastifyInstance, ctx: Ctx) {
       tags: ['proofs'],
       auth: 'user',
       guests: true,
+      scope: 'proofs:read',
     },
   );
 
@@ -232,7 +236,10 @@ export function proofRoutes(app: FastifyInstance, ctx: Ctx) {
     auth: { user: Parameters<typeof userPrincipal>[0] } | null;
     guest: Principal | null;
   }): Principal => {
-    if (req.auth) return userPrincipal(req.auth.user);
+    if (req.auth) {
+      requireTokenScope(req.auth as AuthInfo, 'proofs:read');
+      return userPrincipal(req.auth.user);
+    }
     if (req.guest) return req.guest;
     throw new HttpError(401, 'unauthorized', 'Authentication required');
   };

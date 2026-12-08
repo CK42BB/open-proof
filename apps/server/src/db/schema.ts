@@ -20,6 +20,8 @@ export interface UsersTable {
   recovery_codes: string | null;
   preferences: string;
   bot_owner_id: string | null;
+  /** 0006: what a bot account is for. */
+  bot_description: string;
   deactivated_at: string | null;
   last_seen_at: string | null;
   created_at: string;
@@ -245,6 +247,8 @@ export interface ThreadsTable {
   author_id: string;
   created_at: string;
   updated_at: string;
+  /** 0006: an imported position that couldn't be converted exactly. */
+  approximate: Bool;
 }
 
 export interface CommentsTable {
@@ -479,6 +483,11 @@ export interface Database {
   activity: ActivityTable;
   certificates: CertificatesTable;
   search_docs: SearchDocsTable;
+  webhooks: WebhooksTable;
+  webhook_deliveries: WebhookDeliveriesTable;
+  chat_links: ChatLinksTable;
+  imports: ImportsTable;
+  import_map: ImportMapTable;
 }
 
 // ----- Workflow and compliance: migration 0005_workflow_compliance -----
@@ -540,4 +549,74 @@ export interface SearchDocsTable {
   title: string;
   body: string;
   updated_at: string;
+}
+
+// ----- Integrations and import: migration 0006_integrations_import -----
+
+export interface WebhooksTable {
+  id: string;
+  name: string;
+  url: string;
+  secret_enc: string;
+  events_json: string;
+  project_id: string | null;
+  active: Bool;
+  consecutive_failures: number;
+  disabled_reason: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WebhookDeliveriesTable {
+  id: string;
+  webhook_id: string;
+  event: string;
+  payload_json: string;
+  status: string;
+  attempts: number;
+  next_attempt_at: string;
+  locked_until: string | null;
+  last_status: number | null;
+  last_error: string | null;
+  created_at: string;
+  delivered_at: string | null;
+}
+
+export interface ChatLinksTable {
+  chat_user_id: string;
+  user_id: string;
+  chat_user_name: string;
+  created_at: string;
+}
+
+export interface ImportsTable {
+  id: string;
+  source: string;
+  status: string;
+  name: string;
+  options_json: string;
+  preview_json: string | null;
+  report_json: string | null;
+  checkpoint_json: string;
+  credentials_enc: string | null;
+  credentials_expire_at: string | null;
+  staging_key: string | null;
+  error: string | null;
+  progress_json: string;
+  locked_until: string | null;
+  created_by: string;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  undone_at: string | null;
+}
+
+export interface ImportMapTable {
+  import_id: string;
+  seq: number;
+  entity_type: string;
+  entity_id: string;
+  source_id: string;
+  created_at: string;
 }

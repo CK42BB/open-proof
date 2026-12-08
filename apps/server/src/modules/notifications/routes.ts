@@ -74,6 +74,7 @@ export function notificationRoutes(app: FastifyInstance, ctx: Ctx) {
   route(app, ctx, {
     method: 'POST',
     url: '/push/subscribe',
+    scope: 'session',
     summary: 'Register a Web Push subscription for this browser',
     tags: ['notifications'],
     body: PushSubscriptionInput,
@@ -106,6 +107,7 @@ export function notificationRoutes(app: FastifyInstance, ctx: Ctx) {
   route(app, ctx, {
     method: 'POST',
     url: '/push/unsubscribe',
+    scope: 'session',
     summary: 'Remove a Web Push subscription',
     tags: ['notifications'],
     body: z.object({ endpoint: z.string().max(2000) }),

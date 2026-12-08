@@ -4,7 +4,7 @@
 // Shape ported from Chat apps/server/src/cli.ts @ 6faa2f5. Proof adds render, seed-demo and,
 // in M4, backup/restore (whole instance, modules/ops/backup.ts) and export/import (projects,
 // portable, modules/ops/export.ts).
-import { accessSync, constants, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { product } from '@opensuite/brand';
@@ -46,7 +46,21 @@ Commands:
   export --out FILE [--project ID]...
                                    Export projects with originals and review history (no secrets)
   import FILE                      Import an export; unknown people become deactivated accounts
+  import-folder DIR [--email ADMIN] [--project ID] [--yes]
+                                   Import a folder on this server: top folders become projects,
+                                   files named _v2, -r3 or _003 become versions. Shows the preview;
+                                   --yes runs it (undo it later in Administration → Import)
   --version                        Print the version
+
+Remote commands (talk to a running server with an API token; no data directory needed):
+  upload FILE (--project ID [--folder ID] [--match-name NAME] | --proof ID) [--note TEXT]
+         [--wait] [--json]         Upload a new proof, or a new version of a proof. With
+                                   --match-name, a proof of that name in the project gets the
+                                   version (a new proof otherwise). --wait waits for the preview.
+  proofs list --project ID [--json]
+                                   List a project's proofs
+  Server and token: --url URL --token TOKEN, or ${product.envPrefix}URL and ${product.envPrefix}TOKEN.
+  The token needs the "proofs:write" scope (upload) or "proofs:read" (list).
 `;
 
 function fail(msg: string): never {
@@ -287,6 +301,15 @@ async function main() {
       'no-renditions': { type: 'boolean' },
       force: { type: 'boolean' },
       project: { type: 'string', multiple: true },
+      proof: { type: 'string' },
+      folder: { type: 'string' },
+      note: { type: 'string' },
+      'match-name': { type: 'string' },
+      wait: { type: 'boolean' },
+      json: { type: 'boolean' },
+      url: { type: 'string' },
+      token: { type: 'string' },
+      yes: { type: 'boolean' },
     },
     allowPositionals: true,
   });
@@ -338,6 +361,7 @@ async function main() {
             recovery_codes: null,
             preferences: '{}',
             bot_owner_id: null,
+            bot_description: '',
             deactivated_at: null,
             last_seen_at: null,
             created_at: nowIso(),
@@ -539,6 +563,133 @@ async function main() {
         // Projects that are already here are fine (importing twice is safe); failures aren't.
         if (r.skipped.some((s) => s.reason !== ALREADY_HERE)) process.exitCode = 1;
       });
+      return;
+    }
+    case 'import-folder': {
+      const dir = positionals[0];
+      if (!dir)
+        fail(`Use "${product.cliName} import-folder DIR [--email ADMIN] [--project ID] [--yes]".`);
+      const root = path.resolve(dir);
+      if (!statSync(root, { throwIfNoEntry: false })?.isDirectory())
+        fail(`${root} isn't a folder.`);
+      const { buildApp } = await import('./app.js');
+      const svc = await import('./modules/import/service.js');
+      const built = await buildApp(quietConfig(), {
+        scheduler: false,
+        logger: false,
+        renders: false,
+      });
+      try {
+        const ctx = built.ctx;
+        let q = ctx.db
+          .selectFrom('users')
+          .select(['id', 'email'])
+          .where('role', 'in', ['owner', 'admin'])
+          .where('deactivated_at', 'is', null);
+        q = values.email
+          ? q.where('email', '=', values.email.toLowerCase())
+          : q.orderBy('created_at');
+        const admin = await q.executeTakeFirst();
+        if (!admin)
+          fail(
+            values.email
+              ? `No active admin with the email ${values.email}.`
+              : 'Create an admin first.',
+          );
+        const intoProjectId = values.project?.[0] ?? null;
+        if (intoProjectId) {
+          const p = await ctx.db
+            .selectFrom('projects')
+            .select('id')
+            .where('id', '=', intoProjectId)
+            .executeTakeFirst();
+          if (!p) fail('No project with that id.');
+        }
+        const row = await svc.createImport(ctx, {
+          source: 'archive',
+          name: path.basename(root),
+          createdBy: admin.id,
+        });
+        await ctx.db
+          .updateTable('imports')
+          .set({
+            options_json: JSON.stringify({
+              ...JSON.parse(row.options_json),
+              folderPath: root,
+              intoProjectId,
+            }),
+          })
+          .where('id', '=', row.id)
+          .execute();
+        await svc.prepare(ctx, row.id);
+        const ready = (await svc.importRow(ctx, row.id))!;
+        if (ready.status !== 'ready') fail(ready.error ?? 'The folder couldn’t be read.');
+        const pv = svc.toRun(ready).preview!;
+        for (const p of pv.projects)
+          console.log(
+            `${p.name}: ${p.proofs} proofs, ${p.versions} versions, ${p.folders} folders (${mb(p.bytes)})`,
+          );
+        for (const u of pv.unconvertible)
+          console.log(`Not imported: ${u.count} ${u.what} (${u.reason})`);
+        if (!values.yes) {
+          await svc.discard(ctx, ready);
+          console.log(`Nothing imported yet. Run again with --yes to import.`);
+          return;
+        }
+        await svc.startRun(ctx, row.id);
+        await ctx.tasks.idle();
+        const done = svc.toRun((await svc.importRow(ctx, row.id))!);
+        if (done.status !== 'done') fail(done.error ?? 'The import stopped.');
+        const created = Object.entries(done.report!.created)
+          .filter(([, n]) => n)
+          .map(([k, n]) => `${n} ${k}`)
+          .join(', ');
+        console.log(`Imported: ${created}.`);
+        for (const s of done.report!.skipped) console.log(`Skipped ${s.name}: ${s.reason}`);
+        console.log(
+          `Previews are prepared when the server runs. Undo this import in Administration → Import.`,
+        );
+      } finally {
+        await built.stop();
+      }
+      return;
+    }
+    case 'upload': {
+      const file = positionals[0];
+      if (!file) fail(`Use "${product.cliName} upload FILE --project ID" (see help).`);
+      const { remoteFrom, upload } = await import('./cli-remote.js');
+      const r = remoteFrom(values);
+      if (!values.json) r.log = (l) => process.stderr.write(`${l}\n`);
+      const res = await upload(r, {
+        file: path.resolve(file),
+        projectId: values.project?.[0],
+        proofId: values.proof,
+        folderId: values.folder,
+        note: values.note,
+        matchName: values['match-name'],
+        wait: values.wait,
+      });
+      if (values.json) console.log(JSON.stringify(res));
+      else {
+        console.log(`Uploaded version ${res.versionNumber}: ${res.url}`);
+        if (res.duplicateOf)
+          console.log(`  Same file as version ${res.duplicateOf} (uploaded anyway).`);
+        if (res.renderStatus) console.log(`  Preview: ${res.renderStatus}`);
+      }
+      if (res.renderStatus === 'failed') process.exitCode = 2;
+      return;
+    }
+    case 'proofs': {
+      if (positionals[0] !== 'list' || !values.project?.[0])
+        fail(`Use "${product.cliName} proofs list --project ID".`);
+      const { listProofs, remoteFrom } = await import('./cli-remote.js');
+      const items = await listProofs(remoteFrom(values), values.project[0]);
+      if (values.json) console.log(JSON.stringify(items));
+      else
+        for (const p of items)
+          console.log(
+            `${p.id}  v${p.currentVersion?.number ?? '-'}  ${p.status.padEnd(18)}  ${p.name}`,
+          );
       return;
     }
     case 'doctor': {

@@ -63,7 +63,15 @@ function guardedLookup(allowPrivate: boolean): typeof dnsLookup {
 export function safePostJson(
   url: string,
   body: unknown,
-  o: { allowPrivateHosts?: string[]; timeoutMs?: number; userAgent?: string } = {},
+  o: {
+    allowPrivateHosts?: string[];
+    timeoutMs?: number;
+    userAgent?: string;
+    /** Extra request headers (webhook signatures). */
+    headers?: Record<string, string>;
+    /** Send this exact text instead of serializing `body` (a signature covers these bytes). */
+    rawBody?: string;
+  } = {},
 ): Promise<number> {
   const target = new URL(url);
   if (target.protocol !== 'http:' && target.protocol !== 'https:')
@@ -72,7 +80,7 @@ export function safePostJson(
   const allowPrivate = (o.allowPrivateHosts ?? []).map((h) => h.toLowerCase()).includes(host);
   if (net.isIP(host) && isPrivateAddress(host) && !allowPrivate)
     return Promise.reject(new Error('Blocked address'));
-  const payload = Buffer.from(JSON.stringify(body));
+  const payload = Buffer.from(o.rawBody ?? JSON.stringify(body));
   return new Promise((resolve, reject) => {
     const mod = target.protocol === 'https:' ? https : http;
     const req = mod.request(
@@ -85,6 +93,7 @@ export function safePostJson(
           'content-type': 'application/json',
           'content-length': String(payload.length),
           'user-agent': o.userAgent ?? 'OpenSuite/1.0',
+          ...o.headers,
         },
       },
       (res) => {
@@ -97,5 +106,52 @@ export function safePostJson(
     req.on('timeout', () => req.destroy(new Error('Timed out')));
     req.on('error', reject);
     req.end(payload);
+  });
+}
+
+export interface SafeResponse {
+  status: number;
+  headers: http.IncomingHttpHeaders;
+  body: import('node:stream').Readable;
+}
+
+/**
+ * A guarded request whose response body is streamed (importers: vendor APIs and their file
+ * hosts). The caller checks the host against its own allowlist first. Private addresses are
+ * refused at connect time; no redirects are followed (the caller decides whether to follow).
+ */
+export function safeRequest(
+  url: string,
+  o: {
+    method?: 'GET' | 'POST';
+    headers?: Record<string, string>;
+    body?: string;
+    timeoutMs?: number;
+    userAgent?: string;
+  } = {},
+): Promise<SafeResponse> {
+  const target = new URL(url);
+  if (target.protocol !== 'https:') return Promise.reject(new Error('Only https is allowed'));
+  const host = target.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (net.isIP(host) && isPrivateAddress(host)) return Promise.reject(new Error('Blocked address'));
+  const payload = o.body !== undefined ? Buffer.from(o.body) : null;
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      target,
+      {
+        method: o.method ?? 'GET',
+        lookup: guardedLookup(false),
+        timeout: o.timeoutMs ?? 60_000,
+        headers: {
+          'user-agent': o.userAgent ?? 'OpenSuite/1.0',
+          ...(payload ? { 'content-length': String(payload.length) } : {}),
+          ...o.headers,
+        },
+      },
+      (res) => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: res }),
+    );
+    req.on('timeout', () => req.destroy(new Error('Timed out')));
+    req.on('error', reject);
+    req.end(payload ?? undefined);
   });
 }

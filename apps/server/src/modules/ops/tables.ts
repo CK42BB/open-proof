@@ -57,6 +57,12 @@ export const TABLE_ORDER = [
   'activity',
   'search_docs',
   'certificates',
+  // 0006 (M5 integrations and import)
+  'webhooks',
+  'webhook_deliveries',
+  'chat_links',
+  'imports',
+  'import_map',
 ] as const;
 
 /**

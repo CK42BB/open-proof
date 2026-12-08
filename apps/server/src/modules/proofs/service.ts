@@ -296,6 +296,19 @@ export async function publishProof(
   );
 }
 
+/**
+ * Delete proofs' rows. Most child rows cascade from `proofs`, but comments and their revisions
+ * have no foreign key (0002), so they're removed here first.
+ */
+export async function deleteProofRows(ctx: Ctx, proofIds: string[]) {
+  if (!proofIds.length) return;
+  const threads = ctx.db.selectFrom('threads').select('id').where('proof_id', 'in', proofIds);
+  const comments = ctx.db.selectFrom('comments').select('id').where('thread_id', 'in', threads);
+  await ctx.db.deleteFrom('comment_revisions').where('comment_id', 'in', comments).execute();
+  await ctx.db.deleteFrom('comments').where('thread_id', 'in', threads).execute();
+  await ctx.db.deleteFrom('proofs').where('id', 'in', proofIds).execute();
+}
+
 /** Originals and renditions are removed after the rows (a failure leaves only orphaned files). */
 export async function deleteProofFiles(ctx: Ctx, proofId: string) {
   await ctx.storage

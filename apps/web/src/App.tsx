@@ -24,6 +24,7 @@ import { TwoFactorGate } from './settings/TwoFactorGate';
 import { useGuest } from './lib/guest';
 import { GuestHome, GuestSignedOut, RedeemPage, SharePage } from './pages/Guest';
 import { MyReviews } from './pages/MyReviews';
+import { CHAT_LINK_KEY, ChatLinkPage } from './pages/ChatLinkPage';
 import { SearchPage } from './pages/SearchPage';
 import { VerifyPage } from './pages/VerifyPage';
 import { QuickSwitcher } from './components/QuickSwitcher';
@@ -118,6 +119,10 @@ function Routed() {
 
   if (!me) {
     const returnTo = location.pathname + location.search;
+    // The chat connect code is in the fragment, which the sign-in redirect drops: keep it for
+    // this tab only (not in the URL, so it reaches no server log).
+    if (location.pathname === '/chat/link' && location.hash)
+      sessionStorage.setItem(CHAT_LINK_KEY, location.hash.slice(1));
     const guestEntry = [
       <Route key="r" path="/r/:proofId" element={<RedeemPage />} />,
       <Route key="s" path="/s/:token" element={<SharePage />} />,
@@ -194,6 +199,7 @@ function Routed() {
                 <Route path="/admin/*" element={<AdminPage />} />
                 <Route path="/search" element={<SearchPage />} />
                 <Route path="/verify/:id" element={<VerifyPage />} />
+                <Route path="/chat/link" element={<ChatLinkPage />} />
                 <Route path="*" element={<NotFound />} />
               </Routes>
               <UploadTray />

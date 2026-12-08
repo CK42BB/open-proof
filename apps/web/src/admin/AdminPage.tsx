@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Administration: people, invites, organization settings, audit log.
+// Administration: people, invites, organization settings, labels, reviews, retention,
+// integrations, import, audit log.
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { Copy, UserPlus } from 'lucide-react';
@@ -32,6 +33,8 @@ import {
 } from '../components/ui';
 import { LoadError, useLoad } from './common';
 import { LabelsAdmin } from './LabelsAdmin';
+import { IntegrationsAdmin } from './IntegrationsAdmin';
+import { ImportAdmin } from './import/ImportAdmin';
 import { RetentionAdmin, ReviewsAdmin } from './ReviewsAdmin';
 
 export function AdminPage() {
@@ -70,6 +73,12 @@ export function AdminPage() {
         <NavLink to="/admin/retention" className={tab}>
           {t('Retention')}
         </NavLink>
+        <NavLink to="/admin/integrations" className={tab}>
+          {t('Integrations')}
+        </NavLink>
+        <NavLink to="/admin/import" className={tab}>
+          {t('Import')}
+        </NavLink>
         <NavLink to="/admin/audit" className={tab}>
           {t('Audit log')}
         </NavLink>
@@ -82,6 +91,8 @@ export function AdminPage() {
         <Route path="labels" element={<LabelsAdmin />} />
         <Route path="reviews" element={<ReviewsAdmin />} />
         <Route path="retention" element={<RetentionAdmin />} />
+        <Route path="integrations" element={<IntegrationsAdmin />} />
+        <Route path="import/*" element={<ImportAdmin />} />
         <Route path="audit" element={<Audit />} />
       </Routes>
     </div>

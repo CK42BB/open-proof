@@ -297,3 +297,7 @@
     align-items: center;
   }
 }
+/* The decision offered by a link: status-colored icons would clash with the brand fill. */
+.decision-btn.btn-primary svg {
+  color: currentColor;
+}

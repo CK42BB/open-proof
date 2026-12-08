@@ -208,6 +208,8 @@ export async function tusUpload(
   },
   bytes: Buffer,
   chunks = 1,
+  /** Extra headers on every request (e.g. a bearer token). */
+  headers: Record<string, string> = {},
 ) {
   const enc = Object.entries(meta)
     .filter(([, v]) => v !== undefined)
@@ -217,6 +219,7 @@ export async function tusUpload(
     'tus-resumable': '1.0.0',
     'upload-length': String(bytes.length),
     'upload-metadata': enc,
+    ...headers,
   });
   if (created.status !== 201)
     return { created, status: null as null | Record<string, any>, last: created };
@@ -224,7 +227,7 @@ export async function tusUpload(
   const size = Math.ceil(bytes.length / chunks);
   let last = created;
   for (let i = 0; i < chunks; i++) {
-    const head = await c.req('HEAD', url, undefined, { 'tus-resumable': '1.0.0' });
+    const head = await c.req('HEAD', url, undefined, { 'tus-resumable': '1.0.0', ...headers });
     const offset = Number(head.raw.headers['upload-offset']);
     last = await c.req(
       'PATCH',
@@ -234,11 +237,12 @@ export async function tusUpload(
         'tus-resumable': '1.0.0',
         'upload-offset': String(offset),
         'content-type': 'application/offset+octet-stream',
+        ...headers,
       },
     );
     if (last.status !== 204) break;
   }
-  const status = (await c.get(url)).body;
+  const status = (await c.req('GET', url, undefined, headers)).body;
   return { created, status, last };
 }
 

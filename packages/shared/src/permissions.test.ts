@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   canChangeRole,
+  canGrantScopes,
+  tokenAllows,
   canDeactivate,
   canInvite,
   canManageSettings,
@@ -84,5 +86,30 @@ describe('admin-only areas', () => {
     expect(canManageSettings(member)).toBe(false);
     expect(canViewAudit(owner)).toBe(true);
     expect(canViewAudit(bot)).toBe(false);
+  });
+});
+
+describe('API token scopes', () => {
+  it('admin satisfies everything; exact scopes satisfy themselves', () => {
+    expect(tokenAllows(['admin'], 'decisions:write')).toBe(true);
+    expect(tokenAllows(['comments:write'], 'comments:write')).toBe(true);
+    expect(tokenAllows([], 'proofs:read')).toBe(false);
+  });
+  it('write implies read for proofs and decisions only', () => {
+    expect(tokenAllows(['proofs:write'], 'proofs:read')).toBe(true);
+    expect(tokenAllows(['proofs:read'], 'proofs:write')).toBe(false);
+    expect(tokenAllows(['decisions:write'], 'decisions:read')).toBe(true);
+    expect(tokenAllows(['proofs:write'], 'decisions:read')).toBe(false);
+    expect(tokenAllows(['comments:write'], 'proofs:read')).toBe(false);
+  });
+  it('who may grant which scopes', () => {
+    expect(canGrantScopes(member, ['proofs:read', 'comments:write'], false)).toBe(true);
+    expect(canGrantScopes(member, ['admin'], false)).toBe(false);
+    expect(canGrantScopes(admin, ['admin'], false)).toBe(true);
+    expect(canGrantScopes(admin, ['proofs:write'], true)).toBe(true);
+    expect(canGrantScopes(admin, ['admin'], true)).toBe(false);
+    expect(canGrantScopes(member, ['proofs:read'], true)).toBe(false);
+    expect(canGrantScopes(bot, ['proofs:read'], false)).toBe(false);
+    expect(canGrantScopes(exAdmin, ['proofs:read'], false)).toBe(false);
   });
 });

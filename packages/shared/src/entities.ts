@@ -761,3 +761,133 @@ export interface MyReview {
   role: ParticipantRole;
   overdue: boolean;
 }
+
+// ----- Integrations (M5) -----
+
+export interface ApiToken {
+  id: string;
+  name: string;
+  scopes: import('./permissions.js').ApiScope[];
+  userId: string;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+  /** Present only in the response that created it. */
+  token?: string;
+}
+
+export interface Bot {
+  user: User;
+  description: string;
+  ownerId: string | null;
+  tokens: ApiToken[];
+}
+
+export interface Webhook {
+  id: string;
+  name: string;
+  url: string;
+  events: import('./schemas.js').WebhookEvent[];
+  projectId: string | null;
+  active: boolean;
+  /** Set when deliveries kept failing and the server turned it off. */
+  disabledReason: string | null;
+  createdBy: string;
+  createdAt: string;
+  /** Present only when created or after "Rotate secret". */
+  secret?: string;
+}
+
+export interface WebhookDelivery {
+  id: string;
+  event: string;
+  status: 'pending' | 'delivered' | 'failed';
+  attempts: number;
+  lastStatus: number | null;
+  lastError: string | null;
+  createdAt: string;
+  deliveredAt: string | null;
+  nextAttemptAt: string | null;
+}
+
+export interface ChatIntegration {
+  /** The URL to give Chat when registering the `/proof` command. */
+  commandUrl: string;
+  configured: boolean;
+  linkedPeople: number;
+}
+
+// ----- Import (M5) -----
+
+export type ImportStatus =
+  'preparing' | 'ready' | 'running' | 'done' | 'failed' | 'undoing' | 'undone';
+
+export interface ImportPreviewProject {
+  sourceId: string;
+  name: string;
+  /** Archive: the folder path that becomes this project. */
+  path?: string;
+  folders: number;
+  proofs: number;
+  versions: number;
+  threads: number;
+  comments: number;
+  decisions: number;
+  bytes: number;
+  selected: boolean;
+  /** A few example proofs with their versions (archive grouping check). */
+  sample: Array<{ name: string; folder: string; versions: string[] }>;
+}
+
+export interface ImportPreviewPerson {
+  /** Email when the source has one, otherwise the vendor's id. */
+  key: string;
+  name: string;
+  email: string | null;
+  internal: boolean;
+  /** 'guest', 'skip', or the id of a user here. */
+  mapTo: string;
+  matchedBy: 'email' | null;
+}
+
+export interface ImportPreview {
+  projects: ImportPreviewProject[];
+  people: ImportPreviewPerson[];
+  /** Things that won't come across, with the reason. */
+  unconvertible: Array<{ what: string; reason: string; count: number }>;
+  bytes: number;
+  /** Free space where files are stored, when the storage can tell (null for S3). */
+  freeBytes: number | null;
+  versionPatterns: string[];
+}
+
+export interface ImportReportItem {
+  type: string;
+  sourceId: string;
+  name: string;
+  reason?: string;
+}
+
+export interface ImportReport {
+  created: Record<string, number>;
+  matched: Array<{ email: string; userId: string }>;
+  skipped: ImportReportItem[];
+  approximate: ImportReportItem[];
+  warnings: string[];
+}
+
+export interface ImportRun {
+  id: string;
+  source: import('./schemas.js').ImportSource;
+  name: string;
+  status: ImportStatus;
+  error: string | null;
+  progress: { done: number; total: number; current: string | null };
+  preview: ImportPreview | null;
+  report: ImportReport | null;
+  createdBy: string;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  undoneAt: string | null;
+}

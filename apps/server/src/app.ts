@@ -31,6 +31,10 @@ import { reviewRoutes } from './modules/review/routes.js';
 import { autoCarryForward } from './modules/review/service.js';
 import { uploadRoutes } from './modules/uploads/routes.js';
 import { notificationRoutes } from './modules/notifications/routes.js';
+import { tokenRoutes } from './modules/integrations/tokens.js';
+import { webhookRoutes } from './modules/integrations/webhooks.js';
+import { chatSlashRoutes } from './modules/integrations/slash.js';
+import { importRoutes } from './modules/import/routes.js';
 import { sharingRoutes } from './modules/sharing/routes.js';
 import { workflowRoutes } from './modules/workflow/routes.js';
 import { mediaRoutes } from './modules/media/routes.js';
@@ -220,6 +224,10 @@ export async function buildApp(
       certificateRoutes(api, ctx);
       sharingRoutes(api, ctx);
       notificationRoutes(api, ctx);
+      tokenRoutes(api, ctx);
+      webhookRoutes(api, ctx);
+      chatSlashRoutes(api, ctx);
+      importRoutes(api, ctx);
       const spec = buildOpenApi(ctx.routeDocs, config.publicUrl);
       api.get('/openapi.json', async () => spec);
       api.all('/*', async (_req, reply) =>

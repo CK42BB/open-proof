@@ -11,7 +11,7 @@ import {
 import type { Ctx } from '../../context.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { userPrincipal } from '../../lib/principal.js';
-import { route } from '../../lib/route.js';
+import { requireTokenScope, route } from '../../lib/route.js';
 import { audit } from '../admin/audit.js';
 import { proofAccess } from '../proofs/access.js';
 import { certificateKey, certificateRecord, createCertificate } from './service.js';
@@ -28,6 +28,7 @@ export function certificateRoutes(app: FastifyInstance, ctx: Ctx) {
   route(app, ctx, {
     method: 'POST',
     url: '/proofs/:id/certificates',
+    scope: 'decisions:write',
     summary:
       'Make an approval certificate (PDF) for the whole proof or one version; returns the record it shows',
     tags: ['review'],
@@ -52,6 +53,7 @@ export function certificateRoutes(app: FastifyInstance, ctx: Ctx) {
   route(app, ctx, {
     method: 'GET',
     url: '/proofs/:id/certificates',
+    scope: 'decisions:read',
     summary: 'Certificates made for a proof, newest first',
     tags: ['review'],
     handler: async ({ params, principal }): Promise<{ items: CertificateSummary[] }> => {
@@ -88,6 +90,7 @@ export function certificateRoutes(app: FastifyInstance, ctx: Ctx) {
   route(app, ctx, {
     method: 'GET',
     url: '/certificates/:id',
+    scope: 'decisions:read',
     summary:
       'Verify a certificate: the live record, and whether it still matches what the certificate shows',
     tags: ['review'],
@@ -106,9 +109,11 @@ export function certificateRoutes(app: FastifyInstance, ctx: Ctx) {
     summary: 'Download a certificate’s PDF (attachment)',
     tags: ['review'],
     auth: 'user',
+    scope: 'decisions:read',
   });
   app.get('/certificates/:id/pdf', async (req, reply) => {
     if (!req.auth) throw new HttpError(401, 'unauthorized', 'Authentication required');
+    requireTokenScope(req.auth, 'decisions:read');
     const { id } = req.params as { id: string };
     const row = await ctx.db
       .selectFrom('certificates')

@@ -58,6 +58,7 @@ import type { PDFDocumentProxy, PDFPageProxy } from './pdf';
 import { Stage, type StageController } from './Stage';
 import { Composer, ThreadPanel, sortThreads, type Caps, type Who } from './ThreadPanel';
 import { DecisionBar, DECISION_LABELS } from './DecisionBar';
+import { DECISIONS, type Decision } from '@opensuite/proof-shared';
 import { STATUS } from '../components/StatusChip';
 import { GuestCoach } from './GuestCoach';
 import { GuestIdentity } from './GuestIdentity';
@@ -99,6 +100,10 @@ const KEYS_KEY = 'oproof.viewer.singleKeyShortcuts';
 /** Move keyboard focus once React has rendered (new pin, stage after cancel). */
 const focusSoon = (selector: string) =>
   requestAnimationFrame(() => (document.querySelector(selector) as HTMLElement | null)?.focus());
+
+/** `?decide=approved` (the Chat `/proof approve` link) offers that decision first. */
+const decideParam = (v: string | null) =>
+  v && (DECISIONS as readonly string[]).includes(v) ? (v as Decision) : null;
 
 export function ProofView() {
   const { id = '' } = useParams();
@@ -973,6 +978,7 @@ export function ProofView() {
           meKey={`${viewer.type}:${viewer.id}`}
           onNeedsVerification={() => setIdentify({ reason: 'decide' })}
           onReviewOpen={() => setPanel('comments')}
+          suggested={decideParam(params.get('decide'))}
         />
       )}
       {identify && (

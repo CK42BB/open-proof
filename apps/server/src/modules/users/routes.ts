@@ -29,6 +29,7 @@ export function userRoutes(app: FastifyInstance, ctx: Ctx) {
   route(app, ctx, {
     method: 'PATCH',
     url: '/me',
+    scope: 'session',
     summary: 'Update your profile and preferences',
     tags: ['users'],
     body: UpdateProfileInput,

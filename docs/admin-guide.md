@@ -85,6 +85,29 @@ Org admins can connect a project to an OpenChat channel: in OpenChat, create an 
 
 Posts go through an SSRF guard: no redirects, a 5-second limit, and no private, loopback or link-local addresses (such as cloud metadata at 169.254.169.254). If your Chat runs on the same private network, list its host name in `OPROOF_OUTBOUND_PRIVATE_HOSTS` (for example `chat.internal` or `ochat`).
 
+### The `/proof` command in Chat
+
+People can type `/proof inbox` in OpenChat to see what's waiting for their decision, and `/proof approve <link>` to open a proof with Approve ready to confirm (the command never records a decision by itself).
+
+1. In **Administration → Integrations → Chat command**, copy the URL.
+2. In OpenChat's administration, add a custom slash command named `proof` with that URL. Copy the signing secret it shows.
+3. Paste the secret back in OpenProof and save.
+
+The first time someone uses the command, it replies with a link to connect their chat account; they open it, signed in to OpenProof, and confirm. The link works for an hour. **Turn off** removes the secret and stops the command.
+
+## Integrations
+
+**Administration → Integrations** has:
+
+- **Bots**: accounts for scripts and services, such as a build server that uploads new versions. Create a bot, add it to the projects it works in (like a person), then give it a token with only the permissions it needs. Turning a bot off stops its tokens at once. Bots can't sign in and never get administration rights.
+- **Webhooks**: tell another system when proofs, versions, comments or decisions change. Choose the events and, optionally, one project. Each request is signed; the secret is shown once. **Send a test** checks the address, **Deliveries** shows the last 30 days, and a webhook that keeps failing (20 deliveries in a row) is turned off with the reason shown here. Details for developers: [webhooks](api/webhooks.md).
+
+People create their own tokens in **Your account → API tokens**. Tokens expire (90 days by default) and are shown once.
+
+## Import
+
+**Administration → Import** brings in a .zip of files or projects from another review service, with a preview first and undo afterwards. See [moving to OpenProof](migration.md).
+
 ## Web Push
 
 Off by default, because browsers deliver push notifications through their vendor's service (Google, Mozilla, Apple). Set `OPROOF_WEB_PUSH=true` to let internal people turn on notifications on their devices in **Your account → Notifications**. The server generates its keys on first start (`<data>/vapid.json`). Guests get email only.
@@ -148,6 +171,7 @@ Run inside the container with `docker exec oproof oproof <command>`:
 | `oproof restore FILE [--force]`              | Restores a backup into an empty instance                       |
 | `oproof export --out FILE [--project ID]…`   | Exports projects with originals and review history             |
 | `oproof import FILE`                         | Imports an export into this instance                           |
+| `oproof import-folder DIR [--yes]`           | Imports a folder on the server (see [migration](migration.md)) |
 | `oproof seed-demo`                           | Fills an empty instance with a fictional studio to explore     |
 
 ## Backups, restore and moving data

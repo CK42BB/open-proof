@@ -1,0 +1,183 @@
+{
+  "GET /v1/proofs?page=1": {
+    "proofs": [
+      {
+        "id": "zp-1",
+        "name": "Spring banner",
+        "created_at": "2026-03-02T09:00:00Z",
+        "owner": {
+          "id": "zu-alice",
+          "type": "user",
+          "first_name": "Alice",
+          "last_name": "Amber",
+          "email": "alice@harrow.test"
+        },
+        "version": 1,
+        "versions": [
+          { "version": 1, "version_id": "zp-1" },
+          { "version": 2, "version_id": "zp-2" }
+        ],
+        "source_files": [{ "id": "zf-1", "type": "file", "name": "spring-banner.png" }],
+        "folder": { "id": "zfo-sub", "name": "Banners", "parent_folder_id": "zfo-top" },
+        "download_link": "https://zf-files.s3.amazonaws.com/zp-1?X-Amz-Signature=old",
+        "stages": [
+          {
+            "id": "zs-1",
+            "name": "Client review",
+            "members": [
+              {
+                "contact": {
+                  "id": "zc-bob",
+                  "type": "guest",
+                  "first_name": "Bob",
+                  "last_name": "Birch",
+                  "email": "bob@client.example"
+                },
+                "decision_status": "changes_required",
+                "decision_date": "2026-03-03T15:00:00Z"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "has_more": true
+  },
+  "GET /v1/proofs?page=2": {
+    "proofs": [
+      {
+        "id": "zp-2",
+        "name": "Spring banner",
+        "versions": [
+          { "version": 1, "version_id": "zp-1" },
+          { "version": 2, "version_id": "zp-2" }
+        ]
+      },
+      {
+        "id": "zp-web",
+        "name": "Landing page",
+        "source_files": [{ "type": "url", "name": "https://example.com" }]
+      }
+    ],
+    "has_more": false
+  },
+  "GET /v1/proofs/zp-1": {
+    "id": "zp-1",
+    "name": "Spring banner",
+    "download_link": "https://zf-files.s3.amazonaws.com/zp-1?X-Amz-Signature=fresh"
+  },
+  "GET /v1/proofs/zp-2": {
+    "id": "zp-2",
+    "name": "Spring banner",
+    "created_at": "2026-03-04T10:00:00Z",
+    "version": 2,
+    "source_files": [{ "id": "zf-2", "type": "file", "name": "spring-banner-2.png" }],
+    "download_link": "https://zf-files.s3.amazonaws.com/zp-2?X-Amz-Signature=fresh",
+    "stages": [
+      {
+        "id": "zs-2",
+        "name": "Client review",
+        "members": [
+          {
+            "contact": {
+              "id": "zc-bob",
+              "type": "guest",
+              "first_name": "Bob",
+              "last_name": "Birch",
+              "email": "bob@client.example"
+            },
+            "decision_status": "approved",
+            "decision_date": "2026-03-05T11:00:00Z"
+          },
+          {
+            "contact": {
+              "id": "zu-carol",
+              "type": "user",
+              "first_name": "Carol",
+              "last_name": "Cedar",
+              "email": "carol@harrow.test"
+            },
+            "decision_status": "approved_with_changes",
+            "decision_date": "2026-03-05T12:00:00Z"
+          },
+          {
+            "contact": {
+              "id": "zu-dan",
+              "type": "user",
+              "first_name": "Dan",
+              "last_name": "Dune",
+              "email": "dan@harrow.test"
+            },
+            "decision_status": "pending"
+          }
+        ]
+      }
+    ]
+  },
+  "GET /v1/proofs/zp-1/comments": [
+    {
+      "id": "zcm-1",
+      "comment": "Logo needs more room.",
+      "created_at": "2026-03-02T10:00:00Z",
+      "reviewer": { "reviewer_id": "zc-bob", "email": "bob@client.example" },
+      "location": { "page": 1 },
+      "markers": [
+        {
+          "type": "rectangle",
+          "start_point": { "x": 120, "y": 80 },
+          "end_point": { "x": 300, "y": 160 }
+        }
+      ],
+      "replies": [
+        {
+          "id": "zcm-2",
+          "parent_comment_id": "zcm-1",
+          "comment": "Done in v2.",
+          "created_at": "2026-03-04T09:30:00Z",
+          "reviewer": { "reviewer_id": "zu-alice", "email": "alice@harrow.test" }
+        },
+        {
+          "id": "zcm-3",
+          "parent_comment_id": "zcm-1",
+          "comment": "removed",
+          "deleted": true,
+          "reviewer": { "reviewer_id": "zu-alice", "email": "alice@harrow.test" }
+        }
+      ],
+      "comment_resolve": { "type": "resolved" }
+    },
+    {
+      "id": "zcm-4",
+      "comment": "Internal: check the licence on the photo.",
+      "created_at": "2026-03-02T11:00:00Z",
+      "reviewer": { "reviewer_id": "zu-alice", "email": "alice@harrow.test" },
+      "private": true
+    },
+    { "id": "zcm-5", "comment": "gone", "deleted": true }
+  ],
+  "GET /v1/proofs/zp-2/comments": [
+    {
+      "id": "zcm-6",
+      "comment": "Looks good.",
+      "created_at": "2026-03-05T10:59:00Z",
+      "reviewer": { "reviewer_id": "zc-bob", "email": "bob@client.example" },
+      "location": { "page": 1, "start_time": "00:00:01.500", "end_time": null }
+    }
+  ],
+  "GET /v1/folders/zfo-sub": [
+    {
+      "id": "zfo-sub",
+      "name": "Banners",
+      "parent_folder_id": "zfo-top",
+      "folder_path": ["zfo-top", "zfo-sub"]
+    }
+  ],
+  "GET /v1/folders/zfo-top": [
+    {
+      "id": "zfo-top",
+      "name": "Spring campaign",
+      "parent_folder_id": null,
+      "folder_path": ["zfo-top"]
+    }
+  ]
+}

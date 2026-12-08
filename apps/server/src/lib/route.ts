@@ -5,14 +5,16 @@
 // enforcement of the org's two-factor policy, and roles without a user-level guest.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z, type ZodType } from 'zod';
-import type { Role } from '@opensuite/proof-shared';
+import { tokenAllows, type ApiScope, type Role } from '@opensuite/proof-shared';
 import type { Ctx } from '../context.js';
 import type { UsersTable } from '../db/schema.js';
 import { badRequest, forbidden, HttpError, unauthorized } from './errors.js';
 import { userPrincipal, type GuestPrincipal, type Principal } from './principal.js';
 
 export type AuthLevel = 'none' | 'optional' | 'user' | 'admin' | 'owner';
-export type ApiScope = 'read' | 'write' | 'admin';
+export type { ApiScope };
+/** A route's token requirement: a scope, or 'session' when API tokens can't call it at all. */
+export type RouteScope = ApiScope | 'session';
 
 export interface AuthInfo {
   user: UsersTable;
@@ -37,6 +39,7 @@ export interface RouteDoc {
   auth: AuthLevel;
   /** Guests (external reviewers) can call this route too. */
   guests?: boolean;
+  scope: RouteScope;
   body?: ZodType;
   query?: ZodType;
 }
@@ -62,8 +65,12 @@ interface RouteDef<B extends ZodType | undefined, Q extends ZodType | undefined>
   summary: string;
   tags: string[];
   auth?: AuthLevel;
-  /** Required token scope (session auth always has full access). Defaults by method. */
-  scope?: ApiScope;
+  /**
+   * Required token scope (session sign-ins have every scope). Defaults: `admin` for admin and
+   * owner routes, `session` for account routes (tag `auth`), otherwise `proofs:read` for GET and
+   * `proofs:write` for the rest. See docs/api/README.md for the table.
+   */
+  scope?: RouteScope;
   /** Reachable before a user has set up 2FA that the org requires (setup, sign-out, profile). */
   twoFactorExempt?: boolean;
   /**
@@ -93,6 +100,15 @@ export function route<
   Q extends ZodType | undefined = undefined,
 >(app: FastifyInstance, ctx: Ctx, def: RouteDef<B, Q>) {
   const authLevel = def.auth ?? 'user';
+  const scope: RouteScope =
+    def.scope ??
+    (authLevel === 'admin' || authLevel === 'owner'
+      ? 'admin'
+      : def.tags.includes('auth')
+        ? 'session'
+        : def.method === 'GET'
+          ? 'proofs:read'
+          : 'proofs:write');
   ctx.routeDocs.push({
     method: def.method,
     url: '/api/v1' + def.url,
@@ -100,11 +116,10 @@ export function route<
     tags: def.tags,
     auth: authLevel,
     guests: def.guests,
+    scope,
     body: def.body,
     query: def.query,
   });
-  const scope: ApiScope = def.scope ?? (def.method === 'GET' ? 'read' : 'write');
-
   app.route({
     method: def.method,
     url: def.url,
@@ -118,13 +133,12 @@ export function route<
         if (authLevel === 'admin' && ROLE_RANK[role] < 2) throw forbidden('Admins only');
         if (authLevel === 'owner' && role !== 'owner') throw forbidden('Owners only');
         if (auth.scopes) {
-          const ok =
-            auth.scopes.includes(scope) ||
-            (scope === 'read' && auth.scopes.includes('write')) ||
-            auth.scopes.includes('admin');
-          if (!ok) throw forbidden(`Token lacks the "${scope}" scope`);
-          if (authLevel === 'admin' && !auth.scopes.includes('admin'))
-            throw forbidden('Token lacks the "admin" scope');
+          if (scope === 'session')
+            throw forbidden('API tokens can’t do this. Sign in to the web app instead.');
+          if (!tokenAllows(auth.scopes, scope))
+            throw forbidden(`This token doesn’t have the "${scope}" scope.`);
+          if ((authLevel === 'admin' || authLevel === 'owner') && !auth.scopes.includes('admin'))
+            throw forbidden('This token doesn’t have the "admin" scope.');
         }
         // The org's 2FA policy is enforced here, not only in the web client. Sessions of
         // people without 2FA can reach only the routes they need to set it up.
@@ -170,6 +184,15 @@ export function route<
       return result;
     },
   });
+}
+
+/**
+ * For streaming routes that don't use route(): refuse an API token without `scope`.
+ * Session sign-ins (scopes null) always pass.
+ */
+export function requireTokenScope(auth: AuthInfo | null, scope: ApiScope) {
+  if (auth?.scopes && !tokenAllows(auth.scopes, scope))
+    throw forbidden(`This token doesn’t have the "${scope}" scope.`);
 }
 
 export function formatZodError(err: z.ZodError) {
