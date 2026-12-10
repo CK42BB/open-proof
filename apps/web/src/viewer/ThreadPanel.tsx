@@ -73,6 +73,8 @@ export interface PanelProps {
   versionId: string;
   /** Video and audio: time labels, and the moment a new general comment is anchored to. */
   time?: TimeContext;
+  /** Offered once every comment is resolved (PRD §10 "Creator works the feedback"). */
+  onNewVersion?: () => void;
 }
 
 export interface TimeContext {
@@ -258,6 +260,14 @@ export function ThreadPanel(props: PanelProps) {
                   : t('No comments yet.')
               : t('Resolved comments show up here.')}
           </p>
+        )}
+        {tab === 'open' && open.length === 0 && resolved.length > 0 && props.onNewVersion && (
+          <div className="panel-empty stack-tight">
+            <p>{t('Every comment is resolved. Ready for the next version?')}</p>
+            <button type="button" className="btn btn-sm" onClick={props.onNewVersion}>
+              {t('Upload the next version')}
+            </button>
+          </div>
         )}
       </div>
       {canComment && <GeneralComposer versionId={versionId} time={props.time} />}

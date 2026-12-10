@@ -53,4 +53,20 @@ describe('project and proof details', () => {
     expect(refused.status).toBe(400);
     expect((await owner.get(`/proofs/${proofId}`)).body.ownerId).toBe(ana.me.id);
   });
+
+  it('nudges reviewers who haven’t decided, at most once an hour', async () => {
+    const p = (await owner.post('/projects', { name: 'Nudge' })).body.id;
+    const up = await tusUpload(owner, { filename: 'n.png', projectId: p }, await makeImage(64, 64));
+    const proofId = up.status!.proofId;
+    expect((await owner.post(`/proofs/${proofId}/review/nudge`)).status).toBe(409);
+    await owner.post(`/proofs/${proofId}/review`, {
+      reviewers: [{ email: 'nell@client.test', name: 'Nell' }],
+    });
+    const r = await owner.post(`/proofs/${proofId}/review/nudge`);
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ reminded: 1 });
+    const again = await owner.post(`/proofs/${proofId}/review/nudge`);
+    expect(again.status).toBe(409);
+    expect(again.body.message).toMatch(/less than an hour ago/);
+  });
 });

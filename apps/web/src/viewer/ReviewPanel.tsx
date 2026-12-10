@@ -6,6 +6,7 @@
 // Internal people also see the proof's activity timeline (Q-6).
 import { useEffect, useState } from 'react';
 import {
+  BellRing,
   Copy,
   EyeOff,
   FileCheck2,
@@ -511,6 +512,20 @@ function StageTimeline({
   const [busy, setBusy] = useState<string | null>(null);
   const [skip, setSkip] = useState<ReviewStage | null>(null);
   const say = useReview((s) => s.say);
+  /** PRD §10 "Producer chases": remind everyone who hasn't decided, now. */
+  const nudge = async (s: ReviewStage) => {
+    setBusy(s.id);
+    try {
+      const r = await api.post<{ reminded: number }>(`/proofs/${proofId}/review/nudge`);
+      const msg = plural(r.reminded, 'Reminded {n} reviewer', 'Reminded {n} reviewers');
+      toast(msg);
+      say(msg);
+    } catch (err) {
+      toastError(err);
+    } finally {
+      setBusy(null);
+    }
+  };
   const ready = (s: ReviewStage) =>
     s.status === 'pending' &&
     !stages.some((x) => x.status === 'active') &&
@@ -584,6 +599,17 @@ function StageTimeline({
                     >
                       <Send size={14} strokeWidth={1.75} aria-hidden="true" />{' '}
                       {t('Start “{stage}”', { stage: s.name })}
+                    </button>
+                  )}
+                  {s.status === 'active' && counts(s).decided < counts(s).total && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={busy === s.id}
+                      onClick={() => void nudge(s)}
+                    >
+                      <BellRing size={14} strokeWidth={1.75} aria-hidden="true" />{' '}
+                      {t('Nudge reviewers')}
                     </button>
                   )}
                   <button
@@ -941,6 +967,8 @@ const ACTIVITY_TEXT: Record<ActivityItem['type'], (a: ActivityItem) => string> =
       : t('removed the labels'),
   'certificate.created': () => t('made an approval certificate'),
   'reminder.sent': (a) => t('Reminders sent for “{stage}”', { stage: String(a.data.stage ?? '') }),
+  'reminder.nudged': (a) =>
+    plural(Number(a.data.waiting ?? 0), 'reminded {n} reviewer', 'reminded {n} reviewers'),
 };
 
 function Activity({ proofId }: { proofId: string }) {

@@ -638,7 +638,8 @@ export type ActivityType =
   | 'share.revoked'
   | 'labels.changed'
   | 'certificate.created'
-  | 'reminder.sent';
+  | 'reminder.sent'
+  | 'reminder.nudged';
 
 export interface ActivityItem {
   id: string;

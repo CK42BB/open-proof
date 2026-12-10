@@ -980,6 +980,11 @@ export function ProofView() {
                 page={page}
                 versionId={version.id}
                 time={ready ? time : undefined}
+                onNewVersion={
+                  canUpload && version.id === proof.currentVersion?.id
+                    ? () => fileInput.current?.click()
+                    : undefined
+                }
               />
             ) : panel === 'review' ? (
               <ReviewPanel internal={!!me} />

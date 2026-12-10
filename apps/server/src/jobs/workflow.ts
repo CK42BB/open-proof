@@ -15,7 +15,7 @@ import { nowIso } from '../lib/time.js';
 import { noteActivity } from '../modules/activity/service.js';
 import { notifyPeople, type PrincipalRef } from '../modules/notifications/service.js';
 
-const when = (iso: string) => `${new Date(iso).toUTCString().slice(0, 22)} UTC`;
+export const when = (iso: string) => `${new Date(iso).toUTCString().slice(0, 22)} UTC`;
 
 export async function sendReminders(ctx: Ctx) {
   const now = nowIso();
@@ -63,28 +63,7 @@ export async function sendReminders(ctx: Ctx) {
       .where('reminders_sent_json', '=', st.reminders_sent_json)
       .executeTakeFirst();
     if (!Number(claimed.numUpdatedRows)) continue;
-    const reviewers = await ctx.db
-      .selectFrom('participants')
-      .select(['principal_type', 'principal_id'])
-      .where('proof_id', '=', st.proof_id)
-      .where('stage_position', '=', st.position)
-      .where('role', 'in', ['reviewer', 'decision_maker'])
-      .execute();
-    const decided = new Set(
-      (
-        await ctx.db
-          .selectFrom('decisions')
-          .select(['principal_type', 'principal_id'])
-          .where('proof_id', '=', st.proof_id)
-          .where('stage_id', '=', st.id)
-          .where('version_id', '=', st.current_version_id ?? '')
-          .where('superseded_by', 'is', null)
-          .execute()
-      ).map((d) => `${d.principal_type}:${d.principal_id}`),
-    );
-    const waiting: PrincipalRef[] = reviewers
-      .filter((r) => !decided.has(`${r.principal_type}:${r.principal_id}`))
-      .map((r) => ({ type: r.principal_type as PrincipalRef['type'], id: r.principal_id }));
+    const waiting = await waitingOn(ctx, st);
     for (const r of due) {
       await send(ctx, st, r, waiting);
       sentCount++;
@@ -98,6 +77,35 @@ export async function sendReminders(ctx: Ctx) {
     });
   }
   return sentCount;
+}
+
+/** Reviewers in a running stage who haven't decided on the current version. */
+export async function waitingOn(
+  ctx: Ctx,
+  st: { id: string; proof_id: string; position: number; current_version_id: string | null },
+): Promise<PrincipalRef[]> {
+  const reviewers = await ctx.db
+    .selectFrom('participants')
+    .select(['principal_type', 'principal_id'])
+    .where('proof_id', '=', st.proof_id)
+    .where('stage_position', '=', st.position)
+    .where('role', 'in', ['reviewer', 'decision_maker'])
+    .execute();
+  const decided = new Set(
+    (
+      await ctx.db
+        .selectFrom('decisions')
+        .select(['principal_type', 'principal_id'])
+        .where('proof_id', '=', st.proof_id)
+        .where('stage_id', '=', st.id)
+        .where('version_id', '=', st.current_version_id ?? '')
+        .where('superseded_by', 'is', null)
+        .execute()
+    ).map((d) => `${d.principal_type}:${d.principal_id}`),
+  );
+  return reviewers
+    .filter((r) => !decided.has(`${r.principal_type}:${r.principal_id}`))
+    .map((r) => ({ type: r.principal_type as PrincipalRef['type'], id: r.principal_id }));
 }
 
 async function send(
