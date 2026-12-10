@@ -3,7 +3,6 @@
 // and two fictional clients, so people can explore the product and docs screenshots look real.
 // Everything goes through the public API (in-process), exactly as the web app would do it.
 // Every person, company, address and comment here is invented.
-/* eslint-disable @typescript-eslint/no-explicit-any -- untyped API responses, read only by this seed */
 import type { BuiltApp } from '../app.js';
 import { Session } from './session.js';
 import { cataloguePdf, logoSvg, menuPdf, poster, socialSquare, story } from './artwork.js';
