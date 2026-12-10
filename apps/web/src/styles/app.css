@@ -981,3 +981,9 @@ fieldset > legend {
     padding: 1pt 4pt;
   }
 }
+
+/* An overdue date reads as such in words; weight, not color, makes it stand out. */
+.overdue {
+  color: var(--text);
+  font-weight: 600;
+}

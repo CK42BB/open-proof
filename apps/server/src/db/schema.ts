@@ -106,6 +106,8 @@ export interface ProjectsTable {
   default_template_id: string | null;
   legal_hold: Bool;
   last_activity_at: string | null;
+  /** 0007: who the project is for (PRD O-1); empty when not set. */
+  client: string;
 }
 
 export interface ProjectMembersTable {

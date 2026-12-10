@@ -178,6 +178,8 @@ export interface Project {
   id: string;
   name: string;
   description: string;
+  /** Who the project is for, e.g. a client or a department (PRD O-1). */
+  client: string;
   status: 'active' | 'archived';
   dueAt: string | null;
   createdBy: string;

@@ -12,6 +12,7 @@ import * as m0003 from './migrations/0003_review_loop.js';
 import * as m0004 from './migrations/0004_media.js';
 import * as m0005 from './migrations/0005_workflow_compliance.js';
 import * as m0006 from './migrations/0006_integrations_import.js';
+import * as m0007 from './migrations/0007_release.js';
 
 export type Dialect = 'sqlite' | 'postgres';
 export type DB = Kysely<Database>;
@@ -52,6 +53,7 @@ export const MIGRATIONS: Record<string, { up: (db: Kysely<any>, d: Dialect) => P
   '0004_media': m0004,
   '0005_workflow_compliance': m0005,
   '0006_integrations_import': m0006,
+  '0007_release': m0007,
 };
 
 function migrator(handle: DbHandle) {

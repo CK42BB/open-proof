@@ -346,6 +346,7 @@ async function importProject(s: RunState, p: SrcProject) {
         id: projectId,
         name: p.name.slice(0, 120) || 'Imported project',
         description: (p.description ?? '').slice(0, 2000),
+        client: '',
         status: 'active',
         due_at: null,
         created_by: s.runner.id,
