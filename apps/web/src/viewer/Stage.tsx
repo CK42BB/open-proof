@@ -571,12 +571,24 @@ const Pins = memo(function Pins({
               .concat(th.ghost ? ` (${t('carried from the previous version')})` : '')}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => onSelect(th.id)}
+            // Escape hides the preview without moving focus (WCAG 1.4.13).
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') e.currentTarget.dataset.hidePreview = '';
+            }}
+            onBlur={(e) => delete e.currentTarget.dataset.hidePreview}
+            onPointerLeave={(e) => delete e.currentTarget.dataset.hidePreview}
           >
             {th.number}
             {th.visibility === 'internal' && (
               <Lock size={10} strokeWidth={2.5} aria-hidden="true" />
             )}
             {th.status === 'resolved' && <Check size={10} strokeWidth={3} aria-hidden="true" />}
+            {/* PRD V-6: the comment on hover or keyboard focus (the label already says it). */}
+            {th.comments[0]?.body && (
+              <span className="pin-preview" aria-hidden="true">
+                {previewText(th.comments[0].body)}
+              </span>
+            )}
           </button>
         ) : null,
       )}
@@ -676,4 +688,15 @@ function TextLayerView({
       onKeyUp={(e) => e.shiftKey && onSelected()}
     />
   );
+}
+
+/** A pin preview's text: formatting marks removed, at most 140 characters. */
+function previewText(body: string) {
+  const plain = body
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '$1')
+    .replace(/(\*\*|\*|`)/g, '')
+    .replace(/^\s*[-*] /gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return plain.length > 140 ? `${plain.slice(0, 140)}…` : plain;
 }

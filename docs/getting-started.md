@@ -37,8 +37,9 @@ The setup wizard asks for:
 
 1. **Your organization and owner account.** You'll sign in with this email and password. Use a password manager.
 2. **What you review most:** images, documents, video and audio, or a mix. This sets defaults such as the viewer background. You can change it later in **Administration → Organization**.
+3. **A sample project** (on unless you turn it off). It holds a web banner with three versions and a recorded decision, a four-page brochure and a 20-second video, all with comments from a fictional client, so you can see a finished review before you start your own. Delete it whenever you like.
 
-You land on **Projects**, with a short checklist for admins.
+You land on **Projects**. The card _Your first review in a minute_ ticks off four steps as you do them: upload a file, invite a reviewer, leave a comment, and record a decision. Close it when you're done.
 
 ## Review your first file
 
@@ -56,3 +57,5 @@ Keyboard only? Focus the artwork and press **Enter** to get a crosshair, move it
 - **Turn on two-factor sign-in:** Your account → Security. Admins can require it for everyone.
 - **Connect single sign-on:** see [Single sign-on](admin-guide.md#single-sign-on-oidc) in the admin guide.
 - **Check the install:** `docker exec oproof oproof doctor`.
+- **Install it as an app:** in Chrome or Edge, choose _Install_ in the address bar; on an iPhone or iPad, Share → _Add to Home Screen_. It opens in its own window, shows the unread count on its icon, and can show notifications.
+- **Print the shortcuts:** open **/shortcuts** (or press `?` and choose _All shortcuts_) and print the page.

@@ -176,6 +176,8 @@ export async function setupOrg(srv: TestServer, extra: Record<string, unknown> =
     email: 'owner@harrow.test',
     displayName: 'Olive Owner',
     password: PASSWORD,
+    // The sample project is the wizard's default; tests opt in (demo/sample.test.ts).
+    sampleProject: false,
     ...extra,
   });
   if (r.status !== 200) throw new Error(`setup failed: ${JSON.stringify(r.body)}`);

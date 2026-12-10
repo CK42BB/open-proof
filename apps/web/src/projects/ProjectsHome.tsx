@@ -5,11 +5,12 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Archive, CheckCircle2, Circle, FolderOpen, Plus } from 'lucide-react';
 import { canCreateProject, isAdmin, type Project } from '@opensuite/proof-shared';
 import { api, errorMessage } from '../lib/api';
-import { relativeTime, fullTime } from '../lib/format';
+import { dueLabel, fromDateInput, fullTime, relativeTime } from '../lib/format';
 import { plural, t } from '../lib/i18n';
 import { useProjects } from '../lib/projects';
 import { useStore } from '../lib/store';
 import { Alert, EmptyState, Field, Modal, Spinner, useTitle } from '../components/ui';
+import { FirstReview } from './FirstReview';
 import './projects.css';
 
 export function ProjectsHome() {
@@ -39,13 +40,17 @@ export function ProjectsHome() {
   return (
     <div className="page page-wide">
       <header className="page-head row">
-        <h1 className="grow">{t('Projects')}</h1>
+        <h1 className="grow" tabIndex={-1}>
+          {t('Projects')}
+        </h1>
         {canCreate && (
           <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
             <Plus size={16} strokeWidth={1.75} aria-hidden="true" /> {t('New project')}
           </button>
         )}
       </header>
+
+      {canCreate && <FirstReview />}
 
       {steps.some((s) => !s.done) && (
         <section className="card" aria-labelledby="getting-started">
@@ -103,6 +108,11 @@ export function ProjectsHome() {
                 'A project holds the work for one client or campaign. Upload files to it, then collect feedback.',
               )
             : t('When someone adds you to a project, it shows up here.')}
+          {!canCreate && (
+            <p>
+              <Link to="/reviews">{t('See what’s waiting for your review')}</Link>
+            </p>
+          )}
         </EmptyState>
       )}
       {active.length > 0 && <ProjectGrid projects={active} />}
@@ -132,12 +142,18 @@ function ProjectGrid({ projects }: { projects: Project[] }) {
         <li key={p.id}>
           <Link to={`/projects/${p.id}`} className="project-card">
             <span className="project-name">{p.name}</span>
+            {p.client && <span className="small">{p.client}</span>}
             {p.description && <span className="small muted clamp-2">{p.description}</span>}
             <span className="small muted row wrap">
               <span>{plural(p.proofCount, '{n} proof', '{n} proofs')}</span>
               <span aria-hidden="true">·</span>
               <span>{plural(p.memberCount, '{n} person', '{n} people')}</span>
               {p.status === 'archived' && <span className="tag">{t('Archived')}</span>}
+              {p.dueAt && p.status === 'active' && (
+                <span className={Date.parse(p.dueAt) < Date.now() ? 'overdue' : undefined}>
+                  {dueLabel(p.dueAt)}
+                </span>
+              )}
             </span>
             <span className="small muted" title={fullTime(p.createdAt)}>
               {t('Created {when}', { when: relativeTime(p.createdAt) })}
@@ -153,6 +169,8 @@ function NewProjectModal({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [client, setClient] = useState('');
+  const [due, setDue] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   async function submit(e: React.FormEvent) {
@@ -160,7 +178,12 @@ function NewProjectModal({ onClose }: { onClose: () => void }) {
     setBusy(true);
     setError(null);
     try {
-      const p = await api.post<Project>('/projects', { name, description });
+      const p = await api.post<Project>('/projects', {
+        name,
+        description,
+        client,
+        dueAt: fromDateInput(due),
+      });
       useProjects.getState().upsertProject(p);
       onClose();
       navigate(`/projects/${p.id}`);
@@ -199,6 +222,19 @@ function NewProjectModal({ onClose }: { onClose: () => void }) {
           maxLength={120}
           autoFocus
           placeholder={t('Spring campaign')}
+        />
+        <Field
+          label={t('Client (optional)')}
+          value={client}
+          onChange={(e) => setClient(e.target.value)}
+          maxLength={120}
+          hint={t('Who it’s for: a client, a brand or a department.')}
+        />
+        <Field
+          label={t('Due (optional)')}
+          type="date"
+          value={due}
+          onChange={(e) => setDue(e.target.value)}
         />
         <Field
           label={t('Description (optional)')}

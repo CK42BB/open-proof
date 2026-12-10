@@ -11,7 +11,8 @@ Every Claude Code session reads this first and updates it last. Newest entries a
 | Proof  | M2        | done (CI green, merged 2026-12-04) |
 | Proof  | M3        | done (CI green, merged 2026-12-07) |
 | Proof  | M4        | done (CI green, merged 2026-12-08) |
-| Proof  | M5        | in review (PR open)                |
+| Proof  | M5        | done (CI green, merged 2026-12-08) |
+| Proof  | M6        | in review (PR open); v1.0 gated    |
 
 ## Decisions needed from the owner
 
@@ -21,7 +22,7 @@ Every Claude Code session reads this first and updates it last. Newest entries a
 - [ ] **PRD §17 open questions 1–5.** The PRD's proposed answers are the working defaults.
 - [ ] **Brand corpus: dark-mode button contrast.** White text on dark `--brand` (`#7d70ff`) is about 4.0:1, under WCAG AA 4.5:1 for 15 px text. Proposed fix: add `"brand-contrast": "#121019"` to `tokens.color.dark` (dark text on the lighter purple, about 4.6:1). This is a corpus edit, so it waits for you, and it applies to Chat too.
 - [ ] **Brand corpus edits made in this copy** (corpus 0.1.0 → 0.1.1): added `products.*.sourceUrl`, added this repo's paths to `legal.nominativeAllowlistPaths`, added `legal.thirdPartyMarks_list` (used by `brand:check`). Merge into the canonical corpus or revert.
-- [ ] **Sample project** (setup wizard opt-in, stored since M0): seeding it is scheduled with onboarding polish in M6. Say if you want it sooner.
+- [x] **Sample project**: built in M6 (on by default in the setup wizard; original fictional content).
 - [ ] **ADR 0012 (review-loop policies), proposed in M2.** Nine choices the PRD doesn't settle, all implemented and easy to change. The two with most effect: a new version reopens an approved review, and guests whose links were copied by staff (no email configured) must confirm their email by code before deciding. Also: Web Push is off until the operator sets `OPROOF_WEB_PUSH=true`, and the OpenChat webhook refuses private addresses unless the operator lists the host.
 - [ ] **ADR 0013 (media review policies), proposed in M3.** Twelve choices the PRD and the codec ADR don't settle, all implemented and easy to change. The ones with most effect: anyone who can see a video can play it (and so capture it) even with downloads off; any teammate's browser may prepare previews (session, not a separate token); J/K/L are the transport on video, so comment navigation there is `[` / `]`.
 - [x] **ADR 0014 (workflow and compliance policies), proposed in M4. Accepted 2026-12-08.** Eighteen choices the PRD doesn't settle, all implemented. The ones with most effect: each person reviews in one stage; reminders go a day before, on the day, every two days after (five at most) and escalate after three days; on-behalf decisions need a reason and show who recorded them; certificates and the activity timeline are for internal people only; retention is off by default except IP truncation after 365 days; backups include the generated secret (with a warning); import creates unknown people as deactivated accounts.
@@ -31,6 +32,9 @@ Every Claude Code session reads this first and updates it last. Newest entries a
 - [ ] **Filestage:** no importer (ADR 0015 item 16). Revisit only with Filestage's written permission.
 - [ ] **Dark-mode `--danger` as text** is 3.7:1 on `--bg` (needs 4.5:1), used by error text and "Delete"/"Discard" text buttons. Proposed corpus fix with the brand-contrast item above: a dark `danger` around `#ff6b7d`.
 - [ ] **Third-party name in an error message.** The PSD fix instruction says "In Photoshop, turn on Maximize Compatibility" (the brand corpus §2 example, word for word), but `apps/web/src/lib/renderErrors.ts` isn't on the nominative allowlist (§6). It carries a `brand-check-ignore`. Proposed corpus change at the next suite sync: allow error-message fix instructions that name the authoring app, or add the path to the allowlist.
+- [ ] **M6 exit test needs you:** three external testers install from the docs alone, then a two-week live pilot. Only after that, the Frame.io legal check and the naming clearance, tag `v1.0.0` (that tag is what publishes the signed image).
+- [ ] **B-1 default workflow:** the wizard sets a review default (one stage, decision maker rule) but offers no workflow picker. Proposed: keep it and let admins change it in Administration → Reviews. Say if 1.0 needs a picker.
+- [ ] **Dependabot alerts are turned off** for this public repo (`gh api repos/CK42BB/open-proof/vulnerability-alerts` returns 404). Turn them on in Settings → Code security; PR #13 cleared what `pnpm audit` reported.
 - [ ] **"magic" is a banned word**, but the PRD calls guest sign-in links "magic links". The UI will say "sign-in link"; confirm.
 
 ## Upstream to Chat
@@ -52,6 +56,18 @@ Fixes or gaps found while porting Chat code. Each is a candidate PR to `CK42BB/o
 - Check Chat's `.dockerignore` for `local.env`: Proof's didn't exclude it, so a local `docker build` would have copied the GitHub token into the build stage (CI builds from a clean checkout and were never affected). Fixed here.
 
 ## Log
+
+### 2026-12-10: M6 release 1.0 (code and docs; owner steps open)
+
+- **Done:**
+  - Dependencies (PR #13, merged): @fastify/static 11, @fastify/websocket 11.3.8 and others; fixes ws GHSA-37g9-w4hg-h9qr (high) and minimatch GHSA-3924-r96c-gp9w (low). `pnpm audit --prod` clean.
+  - **Onboarding:** a sample project (banner with three versions and a recorded client decision, a four-page brochure, a 20-second original VP9 clip with frame comments; `demo/sample.ts`, assets made by `scripts/sample-clip/make.mjs`, never ffmpeg at run time), the _Your first review in a minute_ checklist (`GET /me/first-review`, counts only what happened after the sample), a printable `/shortcuts` page, and an installable app (icons, manifest shortcuts, service worker registration, unread badge).
+  - **P0 gaps closed:** C-2 decisions in the audit log; N-4 follow switch; V-6 pin hover previews; U-3 version note and drop-to-add-version on the viewer and on cards; O-1 project client and due date; O-4 proof owner, description and due date; A-3 @mentions with suggestions and light formatting (rendered as React elements, http(s) links only); C-1 Administration → Overview (storage, preview queue, reviews) and Guests; §10 Nudge reviewers (once an hour) and "Upload the next version" when nothing is open. Previews now record their size.
+  - **Docs:** reviewer guide (new), getting started (sample, checklist, app install, shortcuts sheet), user guide (mentions, formatting, pin previews, version notes, client and owner, follow, nudge), admin guide (overview, guests, verifying the signed image).
+- **Verified locally:** server 226 passed + 1 Postgres-only skip; web 79 unit tests; Playwright 41 passed, 4 skipped. Lint, format, typecheck, brand-check, license gate. Screenshots regenerated (the demo closes the first-review card for its owner).
+- **Reviews:** IP/license PASS WITH FIXES (fixed: REUSE annotation for the sample media; sharp in apps/web is build-time only, for the app icons). Accessibility PASS WITH FIXES (fixed: the mention box stays a text box with list autocomplete and announces how many people are suggested; the active suggestion has a visible edge; pin previews hide on Escape and can be hovered, and show plain text; focus returns to the Projects heading after closing the checklist; checklist icons are named images; the version-note hint is outside the label; shortcut tables have row and column headers; 44 px suggestions on touch; drop outline no longer flickers). Open: dropping a file on a proof card has no keyboard equivalent on the project page (the viewer's New version button is the equivalent); pin previews may be clipped at the top edge of the artwork.
+- **Still open for 1.0 (P0, not built):** A-3 attachments and reactions; Q-2 a cross-project proof list with saved views; X-1 synchronized video in Compare; F-1 BMP and animated GIF/WebP; I-1 a rendered API reference page (OpenAPI JSON is served); teams; an org-wide activity screen; a security pass beyond the existing guest-leak suite (render fuzzing at scale, content-origin tests). Not tagging until these and the owner steps above are done or explicitly deferred.
+- **Next:** merge this PR; then the items above, the tester round and the pilot.
 
 ### 2026-12-08: M5 integrations and import
 

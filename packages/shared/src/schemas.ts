@@ -63,6 +63,7 @@ export const UpdateProfileInput = z
         emailDelayMinutes: z.number().int().min(0).max(1440),
         quietHours: z.object({ enabled: z.boolean(), start: hhmm, end: hhmm }),
         timeDisplay: z.enum(['timecode', 'frames', 'seconds']),
+        firstReviewDismissed: z.boolean(),
       })
       .partial(),
   })
@@ -109,15 +110,19 @@ const description = z.string().trim().max(4000);
 const isoDate = z.iso.datetime({ offset: true });
 export const projectRole = z.enum(['manager', 'contributor', 'viewer']);
 
+const client = z.string().trim().max(120);
+
 export const CreateProjectInput = z.object({
   name,
   description: description.default(''),
+  client: client.default(''),
   dueAt: isoDate.nullable().optional(),
 });
 export const UpdateProjectInput = z
   .object({
     name,
     description,
+    client,
     dueAt: isoDate.nullable(),
     archived: z.boolean(),
     /** OpenChat incoming-webhook URL (org admins only; stored encrypted). Empty clears it. */
@@ -136,7 +141,7 @@ export const UpdateFolderInput = z
   .partial();
 
 export const UpdateProofInput = z
-  .object({ name, description, folderId: id.nullable(), dueAt: isoDate.nullable() })
+  .object({ name, description, folderId: id.nullable(), dueAt: isoDate.nullable(), ownerId: id })
   .partial();
 
 /** Metadata a client sends when it starts a resumable upload (tus `Upload-Metadata`). */

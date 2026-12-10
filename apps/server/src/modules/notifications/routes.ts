@@ -121,6 +121,18 @@ export function notificationRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   route(app, ctx, {
+    method: 'GET',
+    url: '/proofs/:id/follow',
+    summary: 'Whether you follow a proof (its owner and commenters do, unless they unfollowed)',
+    tags: ['notifications'],
+    handler: async ({ params, principal, user }) => {
+      const pa = await proofAccess(ctx, principal, params.id!);
+      const ids = await followersOf(ctx, pa.proof.id, pa.proof.owner_id);
+      return { following: ids.includes(user.id) };
+    },
+  });
+
+  route(app, ctx, {
     method: 'PUT',
     url: '/proofs/:id/follow',
     summary: 'Follow or unfollow a proof (new versions and decisions)',

@@ -21,11 +21,13 @@ import {
   type Folder,
   type Label,
   type Project,
+  type ProjectMember,
   type Proof,
   type WorkflowTemplate,
 } from '@opensuite/proof-shared';
 import { api, ApiError, errorMessage } from '../lib/api';
-import { fullTime, relativeTime } from '../lib/format';
+import { nameOf, useDirectory } from '../lib/directory';
+import { dueLabel, fromDateInput, fullTime, relativeTime, toDateInput } from '../lib/format';
 import { plural, t } from '../lib/i18n';
 import { useProjects } from '../lib/projects';
 import { brand } from '@opensuite/brand';
@@ -51,6 +53,7 @@ import { sortLabels } from '../lib/labels';
 import { templatesForProject } from '../lib/templates';
 import { Switch } from '../components/ui';
 import { onEvent } from '../lib/realtime';
+import { NewVersionDialog } from '../viewer/NewVersionDialog';
 import './projects.css';
 
 const access = (p: Project) => ({
@@ -70,6 +73,7 @@ export function ProjectPage() {
     null | 'folder' | 'members' | 'settings' | 'share' | { proof: Proof }
   >(null);
   const [dragging, setDragging] = useState(false);
+  const [versionDrop, setVersionDrop] = useState<{ proof: Proof; file: File } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const addUploads = useUploads((s) => s.add);
   const [announce, setAnnounce] = useState({ text: '', n: 0 });
@@ -373,7 +377,11 @@ export function ProjectPage() {
         <ul className="proof-grid" aria-label={t('Proofs')}>
           {here.map((p) => (
             <li key={p.id}>
-              <ProofCard proof={p} onEdit={canEdit ? () => setDialog({ proof: p }) : undefined} />
+              <ProofCard
+                proof={p}
+                onEdit={canEdit ? () => setDialog({ proof: p }) : undefined}
+                onDropVersion={canEdit ? (file) => setVersionDrop({ proof: p, file }) : undefined}
+              />
             </li>
           ))}
         </ul>
@@ -401,7 +409,12 @@ export function ProjectPage() {
         <ProjectSettingsModal project={project} onClose={() => setDialog(null)} />
       )}
       {dialog && typeof dialog === 'object' && (
-        <EditProofModal proof={dialog.proof} folders={folders} onClose={() => setDialog(null)} />
+        <EditProofModal
+          proof={dialog.proof}
+          folders={folders}
+          members={detail.members}
+          onClose={() => setDialog(null)}
+        />
       )}
       {folderId && !folders.some((f) => f.id === folderId) && (
         <Alert>
@@ -411,16 +424,57 @@ export function ProjectPage() {
           </button>
         </Alert>
       )}
+      {versionDrop && (
+        <NewVersionDialog
+          file={versionDrop.file}
+          proofId={versionDrop.proof.id}
+          proofName={versionDrop.proof.name}
+          onClose={() => setVersionDrop(null)}
+        />
+      )}
     </div>
   );
 }
 
-function ProofCard({ proof, onEdit }: { proof: Proof; onEdit?: () => void }) {
+function ProofCard({
+  proof,
+  onEdit,
+  onDropVersion,
+}: {
+  proof: Proof;
+  onEdit?: () => void;
+  /** Drop a file on a proof to make it the next version (PRD U-3), not a new proof. */
+  onDropVersion?: (file: File) => void;
+}) {
   const v = proof.currentVersion;
   const thumb = v?.pages[0]?.thumb;
   const Icon = proof.kind === 'pdf' ? FileText : FileImage;
+  const [over, setOver] = useState(false);
   return (
-    <article className="proof-card">
+    <article
+      className={`proof-card${over ? ' drop-version' : ''}`}
+      onDragOver={(e) => {
+        if (!onDropVersion || proof.lockedAt || !e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+      }}
+      onDrop={(e) => {
+        if (!onDropVersion || proof.lockedAt || !e.dataTransfer.files.length) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setOver(false);
+        onDropVersion(e.dataTransfer.files[0]!);
+      }}
+    >
+      {over && (
+        <span className="drop-version-label" aria-hidden="true">
+          {t('Drop to add a new version')}
+        </span>
+      )}
       <Link to={`/proofs/${proof.id}`} className="proof-thumb" aria-label={proof.name}>
         {thumb ? (
           <img src={thumb} alt="" loading="lazy" />
@@ -459,7 +513,13 @@ function ProofCard({ proof, onEdit }: { proof: Proof; onEdit?: () => void }) {
               <span aria-hidden="true">{proof.openThreadCount}</span>
             </span>
           )}
-          <span title={fullTime(proof.updatedAt)}>{relativeTime(proof.updatedAt)}</span>
+          {proof.dueAt && proof.status !== 'approved' ? (
+            <span className={Date.parse(proof.dueAt) < Date.now() ? 'overdue' : undefined}>
+              {dueLabel(proof.dueAt)}
+            </span>
+          ) : (
+            <span title={fullTime(proof.updatedAt)}>{relativeTime(proof.updatedAt)}</span>
+          )}
         </div>
         <LabelChips labels={proof.labels ?? []} />
         {v && <RenderState version={v} live={false} />}
@@ -527,20 +587,36 @@ function NewFolderModal({
 function EditProofModal({
   proof,
   folders,
+  members,
   onClose,
 }: {
   proof: Proof;
   folders: Folder[];
+  members: ProjectMember[];
   onClose: () => void;
 }) {
+  const users = useDirectory((s) => s.users);
   const [name, setName] = useState(proof.name);
+  const [description, setDescription] = useState(proof.description);
+  const [due, setDue] = useState(toDateInput(proof.dueAt));
+  const [ownerId, setOwnerId] = useState(proof.ownerId);
   const [folderId, setFolderId] = useState(proof.folderId ?? '');
+  // Who can own it: the project's members, plus the current owner (kept even if they left).
+  const owners = [...new Set([proof.ownerId, ...members.map((m) => m.userId)])]
+    .filter((id) => users[id]?.role !== 'bot')
+    .sort((a, b) => nameOf(users, a).localeCompare(nameOf(users, b)));
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function save(e: React.FormEvent) {
     e.preventDefault();
     try {
-      const p = await api.patch<Proof>(`/proofs/${proof.id}`, { name, folderId: folderId || null });
+      const p = await api.patch<Proof>(`/proofs/${proof.id}`, {
+        name,
+        description,
+        dueAt: fromDateInput(due),
+        folderId: folderId || null,
+        ...(ownerId !== proof.ownerId ? { ownerId } : {}),
+      });
       useProjects.getState().upsertProof(p);
       onClose();
     } catch (err) {
@@ -611,6 +687,28 @@ function EditProofModal({
             required
             maxLength={120}
           />
+          <Field
+            label={t('Description (optional)')}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            maxLength={4000}
+          />
+          <div className="field">
+            <label htmlFor="proof-owner">{t('Owner')}</label>
+            <select id="proof-owner" value={ownerId} onChange={(e) => setOwnerId(e.target.value)}>
+              {owners.map((id) => (
+                <option key={id} value={id}>
+                  {nameOf(users, id)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <Field
+            label={t('Due (optional)')}
+            type="date"
+            value={due}
+            onChange={(e) => setDue(e.target.value)}
+          />
           <div className="field">
             <label htmlFor="proof-folder">{t('Folder')}</label>
             <select
@@ -639,6 +737,8 @@ function ProjectSettingsModal({ project, onClose }: { project: Project; onClose:
   const navigate = useNavigate();
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description);
+  const [client, setClient] = useState(project.client);
+  const [due, setDue] = useState(toDateInput(project.dueAt));
   const [templateId, setTemplateId] = useState(project.defaultTemplateId ?? '');
   const [templates, setTemplates] = useState<WorkflowTemplate[] | null>(null);
   const [confirm, setConfirm] = useState(false);
@@ -728,6 +828,8 @@ function ProjectSettingsModal({ project, onClose }: { project: Project; onClose:
             void patch({
               name,
               description,
+              client,
+              dueAt: fromDateInput(due),
               ...((project.defaultTemplateId ?? '') !== templateId
                 ? { defaultTemplateId: templateId || null }
                 : {}),
@@ -747,6 +849,18 @@ function ProjectSettingsModal({ project, onClose }: { project: Project; onClose:
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             maxLength={4000}
+          />
+          <Field
+            label={t('Client')}
+            value={client}
+            onChange={(e) => setClient(e.target.value)}
+            maxLength={120}
+          />
+          <Field
+            label={t('Due')}
+            type="date"
+            value={due}
+            onChange={(e) => setDue(e.target.value)}
           />
           <div className="field">
             <label htmlFor="project-template">{t('Default workflow for new proofs')}</label>

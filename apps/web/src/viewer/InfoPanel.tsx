@@ -7,6 +7,7 @@ import { nameOf } from '../lib/directory';
 import { formatBytes, fullTime, ptToIn, ptToMm, relativeTime } from '../lib/format';
 import { t } from '../lib/i18n';
 import { RenderState } from '../components/RenderState';
+import { FollowSwitch } from './FollowSwitch';
 import { ProofLabels } from './ProofLabels';
 
 export function InfoPanel({
@@ -108,6 +109,7 @@ export function InfoPanel({
         </div>
       )}
       <ProofLabels />
+      <FollowSwitch proofId={v.proofId} />
       <dl className="info-list">
         {rows
           .filter(([, val]) => val)

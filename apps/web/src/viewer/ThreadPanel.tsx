@@ -24,6 +24,20 @@ import { plural, t } from '../lib/i18n';
 import { useReview } from '../lib/review';
 import { toastError } from '../lib/store';
 import { Avatar } from '../components/ui';
+import { MentionTextarea } from '../components/MentionTextarea';
+import { RichText } from '../components/RichText';
+import { mentionsIn } from '../lib/mentions';
+import { useStore } from '../lib/store';
+
+/** People who can be mentioned on this proof (everyone on it but you). */
+function useMentionable() {
+  const people = useReview((s) => s.people);
+  const me = useStore((s) => s.me);
+  return useMemo(
+    () => Object.values(people).filter((p) => !(me && p.type === 'user' && p.id === me.id)),
+    [people, me],
+  );
+}
 
 export type Sort = 'position' | 'newest' | 'oldest';
 
@@ -59,6 +73,8 @@ export interface PanelProps {
   versionId: string;
   /** Video and audio: time labels, and the moment a new general comment is anchored to. */
   time?: TimeContext;
+  /** Offered once every comment is resolved (PRD §10 "Creator works the feedback"). */
+  onNewVersion?: () => void;
 }
 
 export interface TimeContext {
@@ -245,6 +261,14 @@ export function ThreadPanel(props: PanelProps) {
               : t('Resolved comments show up here.')}
           </p>
         )}
+        {tab === 'open' && open.length === 0 && resolved.length > 0 && props.onNewVersion && (
+          <div className="panel-empty stack-tight">
+            <p>{t('Every comment is resolved. Ready for the next version?')}</p>
+            <button type="button" className="btn btn-sm" onClick={props.onNewVersion}>
+              {t('Upload the next version')}
+            </button>
+          </div>
+        )}
       </div>
       {canComment && <GeneralComposer versionId={versionId} time={props.time} />}
     </section>
@@ -422,7 +446,13 @@ const ThreadItem = memo(function ThreadItem({
               )}
             </div>
           )}
-          {replying && <ReplyBox threadId={th.id} onDone={() => setReplying(false)} />}
+          {replying && (
+            <ReplyBox
+              threadId={th.id}
+              internal={th.visibility === 'internal'}
+              onDone={() => setReplying(false)}
+            />
+          )}
         </div>
       )}
     </li>
@@ -460,6 +490,7 @@ function CommentView({
       toastError(err);
     }
   };
+  const allPeople = Object.values(useReview((st) => st.people));
   const remove = async () => {
     try {
       await api.del(`/comments/${c.id}`);
@@ -507,7 +538,7 @@ function CommentView({
           </div>
         </div>
       ) : (
-        <p className="comment-body">{c.body}</p>
+        <RichText text={c.body} people={allPeople} />
       )}
       {!c.deletedAt && !editing && (
         <div className="row small muted">
@@ -528,12 +559,24 @@ function CommentView({
   );
 }
 
-function ReplyBox({ threadId, onDone }: { threadId: string; onDone: () => void }) {
+function ReplyBox({
+  threadId,
+  internal,
+  onDone,
+}: {
+  threadId: string;
+  internal: boolean;
+  onDone: () => void;
+}) {
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const people = useMentionable();
   const send = async () => {
     try {
-      const c = await api.post<Comment>(`/threads/${threadId}/comments`, { body: text });
+      const c = await api.post<Comment>(`/threads/${threadId}/comments`, {
+        body: text,
+        mentions: mentionsIn(text, people, { internal }),
+      });
       useReview.getState().upsertComment(c);
       onDone();
     } catch (err) {
@@ -548,10 +591,11 @@ function ReplyBox({ threadId, onDone }: { threadId: string; onDone: () => void }
         if (text.trim()) void send();
       }}
     >
-      <textarea
+      <MentionTextarea
         aria-label={t('Reply')}
+        people={people.filter((p) => !internal || p.type !== 'guest')}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onValue={setText}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && text.trim()) void send();
           if (e.key === 'Escape') onDone();
@@ -579,6 +623,7 @@ function GeneralComposer({ versionId, time }: { versionId: string; time?: TimeCo
   const [busy, setBusy] = useState(false);
   const [timed, setTimed] = useState(true);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const people = useMentionable();
   const anchor = time?.anchor();
   const send = async () => {
     setBusy(true);
@@ -586,6 +631,7 @@ function GeneralComposer({ versionId, time }: { versionId: string; time?: TimeCo
       const at = time && timed ? time.anchor() : null;
       const th = await api.post<Thread>(`/versions/${versionId}/threads`, {
         body: text,
+        mentions: mentionsIn(text, people),
         ...(at?.frames ? { frames: at.frames } : {}),
         ...(at?.ms ? { ms: at.ms } : {}),
       });
@@ -609,11 +655,12 @@ function GeneralComposer({ versionId, time }: { versionId: string; time?: TimeCo
       <label htmlFor="general-comment" className="sr-only">
         {timed && anchor ? t('Comment at {time}', { time: anchor.label }) : label}
       </label>
-      <textarea
+      <MentionTextarea
         id="general-comment"
         ref={ref}
+        people={people}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onValue={setText}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && text.trim()) void send();
         }}
@@ -663,19 +710,25 @@ export function Composer({
   onColor: (c: number) => void;
   /** Guests only post comments everyone can see. */
   allowInternal?: boolean;
-  onPost: (body: string, visibility: ThreadVisibility) => Promise<void>;
+  onPost: (
+    body: string,
+    visibility: ThreadVisibility,
+    mentions: ReturnType<typeof mentionsIn>,
+  ) => Promise<void>;
   onCancel: () => void;
 }) {
   const [text, setText] = useState('');
   const [visibility, setVisibility] = useState<ThreadVisibility>('everyone');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const people = useMentionable();
+  const internal = visibility === 'internal';
   const post = async () => {
     if (!text.trim()) return;
     setBusy(true);
     setError(null);
     try {
-      await onPost(text, visibility);
+      await onPost(text, visibility, mentionsIn(text, people, { internal }));
     } catch (err) {
       // Cancelled (the person closed the "who are you?" sheet): keep the draft, no error.
       if ((err as Error).name !== 'AbortError') setError(errorMessage(err));
@@ -697,10 +750,11 @@ export function Composer({
         }
       }}
     >
-      <textarea
+      <MentionTextarea
         aria-label={t('Comment')}
+        people={people.filter((p) => !internal || p.type !== 'guest')}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onValue={setText}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void post();
         }}

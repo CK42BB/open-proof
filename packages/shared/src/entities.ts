@@ -55,6 +55,18 @@ export interface UserPreferences {
   quietHours: { enabled: boolean; start: string; end: string };
   /** How video times are shown: SMPTE timecode, frame numbers or seconds (PRD V-4). */
   timeDisplay: 'timecode' | 'frames' | 'seconds';
+  /** The "first review" checklist on the projects page was closed (PRD B-3). */
+  firstReviewDismissed: boolean;
+}
+
+/** Progress through the first-review checklist (PRD B-3), from what the person has done. */
+export interface FirstReview {
+  uploaded: boolean;
+  invited: boolean;
+  commented: boolean;
+  decided: boolean;
+  /** Where to try each step: the sample banner, or null without a sample project. */
+  sampleProofId: string | null;
 }
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
@@ -64,6 +76,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   emailDelayMinutes: 30,
   quietHours: { enabled: false, start: '19:00', end: '08:00' },
   timeDisplay: 'timecode',
+  firstReviewDismissed: false,
 };
 
 export interface Invite {
@@ -113,6 +126,10 @@ export interface OrgSettings {
   defaultCanvas: CanvasBackground;
   /** The owner asked for the example project during setup (seeded once M1 ships proofs). */
   sampleProjectRequested: boolean;
+  /** The sample project's banner, where the first-review checklist starts (null until made). */
+  sampleProofId: string | null;
+  /** When the sample project was finished: the checklist counts only what people do after it. */
+  sampleMadeAt: string | null;
   maxUploadMb: number;
   /** Ask "Approve anyway?" when open comments exist (PRD D-11). */
   confirmOpenComments: boolean;
@@ -161,6 +178,8 @@ export interface Project {
   id: string;
   name: string;
   description: string;
+  /** Who the project is for, e.g. a client or a department (PRD O-1). */
+  client: string;
   status: 'active' | 'archived';
   dueAt: string | null;
   createdBy: string;
@@ -619,7 +638,8 @@ export type ActivityType =
   | 'share.revoked'
   | 'labels.changed'
   | 'certificate.created'
-  | 'reminder.sent';
+  | 'reminder.sent'
+  | 'reminder.nudged';
 
 export interface ActivityItem {
   id: string;
@@ -890,4 +910,56 @@ export interface ImportRun {
   startedAt: string | null;
   finishedAt: string | null;
   undoneAt: string | null;
+}
+
+// ----- Administration overview (M6, PRD C-1) -----
+
+export interface AdminOverview {
+  counts: {
+    people: number;
+    guests: number;
+    projects: number;
+    proofs: number;
+    versions: number;
+    activeReviews: number;
+    overdueReviews: number;
+  };
+  storage: {
+    kind: 'local' | 's3';
+    /** Uploaded originals. */
+    originalBytes: number;
+    /** Previews, tiles and other files made from them. */
+    renditionBytes: number;
+    /** Local disk only: free and total space where the data lives. */
+    freeBytes: number | null;
+    totalBytes: number | null;
+  };
+  renders: {
+    queued: number;
+    running: number;
+    /** Since this time yesterday. */
+    done24h: number;
+    failed24h: number;
+    avgSeconds24h: number | null;
+    oldestQueuedAt: string | null;
+    recentFailures: Array<{
+      proofId: string;
+      proofName: string;
+      versionNumber: number;
+      format: string;
+      error: string;
+      at: string;
+    }>;
+  };
+}
+
+export interface AdminGuest {
+  id: string;
+  name: string;
+  email: string;
+  verified: boolean;
+  createdAt: string;
+  lastSeenAt: string | null;
+  /** Proofs they were asked to review. */
+  proofCount: number;
 }

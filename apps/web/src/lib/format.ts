@@ -43,3 +43,23 @@ export function formatBytes(n: number) {
 /** PDF points to millimetres and inches, for the info panel. */
 export const ptToMm = (pt: number) => Math.round((pt / 72) * 25.4);
 export const ptToIn = (pt: number) => Math.round((pt / 72) * 100) / 100;
+
+/** A due date for an `<input type="date">`, in the viewer's timezone ('' when unset). */
+export function toDateInput(iso: string | null | undefined) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** A date from `<input type="date">` as a due time: 5 pm that day, in the viewer's timezone. */
+export function fromDateInput(value: string) {
+  return value ? new Date(`${value}T17:00`).toISOString() : null;
+}
+
+/** "Due tomorrow at 5 pm" style label for a due date, flagging when it has passed. */
+export function dueLabel(iso: string, now = Date.now()) {
+  return Date.parse(iso) < now
+    ? t('Overdue since {when}', { when: fullTime(iso) })
+    : t('Due {when}', { when: fullTime(iso) });
+}

@@ -98,6 +98,15 @@ describe('multi-stage reviews', () => {
       decision: 'approved',
     });
     expect(d.status).toBe(200);
+    // PRD C-2: the decision is in the audit log with the file's hash.
+    const logged = await srv.ctx.db
+      .selectFrom('audit_log')
+      .selectAll()
+      .where('action', '=', 'decision.record')
+      .where('target_id', '=', proofId)
+      .executeTakeFirstOrThrow();
+    expect(logged.actor_id).toBe(rita.me.id);
+    expect(JSON.parse(logged.metadata)).toMatchObject({ decision: 'approved', version: 1 });
     review = (await ben.client.get(`/proofs/${proofId}/review`)).body;
     expect(review.stages.map((s: any) => s.status)).toEqual(['complete', 'pending']);
     expect(review.status).toBe('in_review');

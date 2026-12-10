@@ -112,6 +112,12 @@ People create their own tokens in **Your account → API tokens**. Tokens expire
 
 Off by default, because browsers deliver push notifications through their vendor's service (Google, Mozilla, Apple). Set `OPROOF_WEB_PUSH=true` to let internal people turn on notifications on their devices in **Your account → Notifications**. The server generates its keys on first start (`<data>/vapid.json`). Guests get email only.
 
+## Overview
+
+**Administration** opens on **Overview**: people, guests, projects and proofs; reviews running and overdue; how much the uploaded files and their previews take up, and free disk space (local storage only); and whether previews are keeping up, with the last failures in plain words. It warns when less than 5 GB is free or more than 20 files wait for previews.
+
+**Guests** lists everyone outside the organization who reviews here, how many proofs they were asked to review, and when they were last seen.
+
 ## People
 
 - Roles: **owner** (everything, including other owners), **admin** (people, invites, settings), **member**. Every organization keeps at least one active owner.
@@ -220,6 +226,17 @@ The same steps move an instance to another server, or from local disk to S3 stor
 `oproof import FILE` brings an export into any instance. People are matched by email; someone who doesn't have an account yet gets a **deactivated** account without a password, listed in the report, so their comments and decisions keep their author (reactivate them in Administration → People). Guests are matched by email. Ids are kept, so decision records come out identical. A project that already exists is skipped, so importing the same file twice is safe. Originals are checked against their SHA-256 and queued to be prepared when the server starts.
 
 Set up the target instance first (owner account via the setup wizard or `create-admin`), so your own account is matched by email.
+
+## Verify the image
+
+Release images are signed with cosign (keyless, from the release workflow) and carry SLSA provenance and an SBOM; the release page also has `sbom.cdx.json` and `THIRD_PARTY_LICENSES.md`. To check an image before you run it:
+
+```sh
+cosign verify ghcr.io/ck42bb/oproof:1.0.0 \
+  --certificate-identity-regexp 'https://github.com/CK42BB/open-proof/.github/workflows/release.yml@refs/tags/v.*' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify oci://ghcr.io/ck42bb/oproof:1.0.0 --owner CK42BB
+```
 
 ## Upgrades
 

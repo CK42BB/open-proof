@@ -10,6 +10,8 @@ If a project is missing, ask its manager to add you. Organization owners and adm
 
 ### Quick switcher
 
+A printable sheet of every shortcut is at **/shortcuts**.
+
 Press **Ctrl+K** (**⌘K** on a Mac) anywhere, or select the search icon at the top of the menu. Type part of a project's name, a proof's name, words from a comment or text inside a PDF. Use the up and down arrows to choose and Enter to open; Esc closes it and takes you back where you were. A comment opens its proof with the conversation selected; PDF text opens the right page.
 
 ### Search
@@ -47,6 +49,12 @@ Open a proof. The artwork is in the middle, the tools on the left and the commen
 
 For a note about the whole file, use **Comment on the whole proof** at the bottom of the panel.
 
+**Mention someone** by typing `@` and the start of their name; pick them from the list with the arrow keys and Enter (or Tab). They're notified at once. In an internal comment, guests aren't offered.
+
+**Formatting:** `**bold**`, `*italic*`, `` `code` ``, lines starting with `- ` for a list, and links (`https://…` or `[text](https://…)`). Comments are never shown as HTML, so anything else appears exactly as typed.
+
+Hover over a pin (or focus it with Tab) to see the start of its comment without opening it.
+
 **With the keyboard:** select the artwork (Tab), press Enter, move the crosshair with the arrow keys (Shift moves faster), and press Enter to place a pin. For a rectangle, ellipse or arrow, press Enter once for the first corner and again for the second.
 
 ## Video and audio
@@ -69,9 +77,11 @@ Anyone who can see a video or audio proof can play it, even when downloading the
 
 Select a comment on the artwork or in the panel to open it. **Reply**, edit or delete your own comments, and **Resolve** when the change is done. Resolved comments move to the _Resolved_ tab, and you can reopen them there. J and K move to the next and previous open comment; in the panel, R resolves or reopens the selected one.
 
+When every comment is resolved, the panel offers **Upload the next version**.
+
 ## Upload a new version
 
-Use **New version** in the viewer. When it's ready, OpenProof shows the comments that were still open on the previous version. They've already been carried to the same spots; for each one, choose:
+Use **New version** in the viewer, drop a file onto the viewer, or drop it onto the proof's card in the project. You can add a short note on what changed; reviewers see it with the version. When it's ready, OpenProof shows the comments that were still open on the previous version. They've already been carried to the same spots; for each one, choose:
 
 - **Carry to this version:** keep it open here.
 - **Resolve:** the new version fixes it.
@@ -80,6 +90,10 @@ Use **New version** in the viewer. When it's ready, OpenProof shows the comments
 A warning appears when a page changed shape, because the pin may need moving. Carried comments are the same conversation: replies and resolving apply on every version.
 
 Switch between versions with the version menu at the top. **Download** gets the original file of the version you're looking at.
+
+## Projects and proof details
+
+A project can name its **client** and a **due date**; both show on the project card. In a proof's **Edit details** you can set its description, its **owner** (anyone who works in the project) and its own due date. Late due dates show in bold.
 
 ## Send for review
 
@@ -103,6 +117,8 @@ The **Review** panel lists the stages with where each one stands. While a review
 **Templates:** choose **Start from a template** to reuse a saved set of stages and reviewers, or open **More options → Save these stages as a template**. Project managers save templates for their project; admins can save them for everyone. A project (or the whole organization) can have a default template, applied to every new proof, and a template can start the review as soon as a file is uploaded. **More options** also sets what happens when a new version arrives: ask the current stage again (the default), start again from the first stage, or carry on.
 
 **Reminders:** reviewers who haven't decided get a reminder a day before the due date, on the day, and every two days after it; if a stage is three days late, the proof's owner and the project's managers hear about it. Admins can change this schedule.
+
+**Nudge reviewers** (managers, on a running stage) reminds everyone who hasn't decided yet, straight away. You can nudge once an hour; the activity timeline shows when you did. Automatic reminders still go out on their own schedule.
 
 ## Decisions
 
@@ -161,7 +177,7 @@ Good to know:
 - **My reviews** lists proofs waiting for your decision, overdue first, then by due date.
 - **The bell** shows mentions, replies, review requests, decisions, approvals and new versions. Select one to open it.
 - **Email:** review requests and mentions arrive at once; everything else comes as a digest after the delay you choose. Turn email off, set quiet hours, or turn on notifications on this device in **Your account → Notifications**.
-- **Follow:** you follow proofs you own or commented on. New versions and decisions on them notify you.
+- **Follow:** you follow proofs you own or commented on. New versions and decisions on them notify you. Turn following on or off for one proof with the **Follow** switch in the proof's Info panel.
 - **Mentions:** mention someone on the proof to notify them right away.
 
 ## Reviewing as a guest

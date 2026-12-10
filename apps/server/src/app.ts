@@ -17,6 +17,7 @@ import { buildOpenApi } from './openapi.js';
 import { Hub } from './realtime/hub.js';
 import { gatewayRoutes } from './realtime/gateway.js';
 import { SettingsStore } from './modules/admin/settings.js';
+import { overviewRoutes } from './modules/admin/overview.js';
 import { adminRoutes } from './modules/admin/routes.js';
 import { resolveAuth } from './modules/auth/sessions.js';
 import { guestCookieName, resolveGuest } from './modules/sharing/sessions.js';
@@ -211,6 +212,7 @@ export async function buildApp(
       authRoutes(api, ctx);
       userRoutes(api, ctx);
       adminRoutes(api, ctx);
+      overviewRoutes(api, ctx);
       gatewayRoutes(api, ctx);
       projectRoutes(api, ctx);
       proofRoutes(api, ctx);

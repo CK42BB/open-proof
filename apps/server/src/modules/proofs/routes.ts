@@ -14,7 +14,7 @@ import {
 import { z } from 'zod';
 import { indexProof } from '../search/service.js';
 import type { Ctx } from '../../context.js';
-import { conflict, forbidden, HttpError, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, HttpError, notFound } from '../../lib/errors.js';
 import { requireTokenScope, route, type AuthInfo } from '../../lib/route.js';
 import { nowIso } from '../../lib/time.js';
 import { publishToProject } from '../../realtime/publish.js';
@@ -95,7 +95,7 @@ export function proofRoutes(app: FastifyInstance, ctx: Ctx) {
   route(app, ctx, {
     method: 'PATCH',
     url: '/proofs/:id',
-    summary: 'Rename, describe, move to a folder or set a due date',
+    summary: 'Rename, describe, move to a folder, set a due date or hand it to another owner',
     tags: ['proofs'],
     body: UpdateProofInput,
     handler: async ({ params, body, user }): Promise<Proof> => {
@@ -108,6 +108,24 @@ export function proofRoutes(app: FastifyInstance, ctx: Ctx) {
       if (body.folderId !== undefined) {
         if (body.folderId) await folderIn(ctx, pc.proof.project_id, body.folderId);
         patch.folder_id = body.folderId;
+      }
+      if (body.ownerId !== undefined && body.ownerId !== pc.proof.owner_id) {
+        // PRD O-4: the new owner is an active person (not a bot) who works in this project:
+        // one of its members, or an org owner or admin (they manage every project).
+        const next = await ctx.db
+          .selectFrom('users')
+          .leftJoin('project_members', (j) =>
+            j
+              .onRef('project_members.user_id', '=', 'users.id')
+              .on('project_members.project_id', '=', pc.proof.project_id),
+          )
+          .select(['users.role', 'users.deactivated_at', 'project_members.role as member'])
+          .where('users.id', '=', body.ownerId)
+          .executeTakeFirst();
+        const admin = next?.role === 'owner' || next?.role === 'admin';
+        if (!next || next.deactivated_at || next.role === 'bot' || (!admin && !next.member))
+          throw badRequest('Choose someone who works in this project');
+        patch.owner_id = body.ownerId;
       }
       if (Object.keys(patch).length) {
         patch.updated_at = nowIso();

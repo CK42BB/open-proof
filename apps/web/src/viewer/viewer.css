@@ -339,6 +339,46 @@
   cursor: pointer;
   pointer-events: auto;
 }
+.pin-preview {
+  position: absolute;
+  bottom: calc(100% + var(--space-2));
+  left: 0;
+  width: max-content;
+  max-width: 260px;
+  padding: var(--space-2) var(--space-3);
+  color: var(--text);
+  font-size: var(--size-small);
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: left;
+  white-space: normal;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+  /* Hoverable, so moving onto it keeps it open (WCAG 1.4.13). */
+  pointer-events: auto;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--motion-fast) var(--motion-ease),
+    visibility 0s linear var(--motion-fast);
+}
+.pin:hover .pin-preview,
+.pin:focus-visible .pin-preview {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 300ms, 300ms;
+}
+.pin.selected .pin-preview,
+.pin[data-hide-preview] .pin-preview {
+  display: none;
+}
+@media (hover: none) {
+  .pin-preview {
+    display: none;
+  }
+}
 /* Selection: a white and black double ring plus a size step; never brand color on the art. */
 .pin.selected {
   z-index: 2;
@@ -870,6 +910,83 @@ kbd {
   .thread .link-btn,
   .segmented label,
   .page-strip button {
+    min-height: 44px;
+  }
+}
+
+/* Formatted comment text (components/RichText.tsx). */
+.rich-text {
+  white-space: normal;
+}
+.rich-text p,
+.rich-text ul {
+  margin: 0 0 var(--space-2);
+}
+.rich-text > :last-child {
+  margin-bottom: 0;
+}
+.rich-text ul {
+  padding-left: var(--space-5);
+}
+.rich-text code {
+  padding: 0 var(--space-1);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  background: var(--bg-sunken);
+  border-radius: var(--radius-sm);
+}
+.rich-text a {
+  overflow-wrap: anywhere;
+}
+.mention {
+  padding: 0 2px;
+  color: var(--mention-text);
+  font-weight: 600;
+  background: var(--mention-bg);
+  border-radius: var(--radius-sm);
+}
+
+/* @mention suggestions under a comment box. */
+.mention-field {
+  position: relative;
+}
+.mention-field textarea {
+  width: 100%;
+}
+.mention-list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 20;
+  min-width: 220px;
+  max-width: 100%;
+  margin: var(--space-1) 0 0;
+  padding: var(--space-1);
+  list-style: none;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+.mention-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.mention-list li.active,
+.mention-list li:hover {
+  background: var(--bg-active);
+}
+/* The highlight must be visible on its own: focus stays in the text box. */
+.mention-list li.active {
+  box-shadow: inset 3px 0 0 var(--brand);
+}
+@media (pointer: coarse) {
+  .mention-list li {
     min-height: 44px;
   }
 }

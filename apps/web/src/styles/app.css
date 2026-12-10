@@ -696,6 +696,12 @@ input[aria-invalid='true'] {
 .checklist li svg {
   color: var(--text-faint);
 }
+.checklist-hint {
+  display: block;
+}
+ol.checklist li {
+  align-items: flex-start;
+}
 .checklist li.done svg {
   color: var(--success);
 }
@@ -866,7 +872,10 @@ kbd {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
 }
-.shortcuts td:first-child {
+.shortcuts td:first-child,
+.shortcuts th[scope='row'] {
+  font-weight: 400;
+  text-align: left;
   white-space: nowrap;
 }
 .nav-search {
@@ -939,4 +948,71 @@ fieldset > legend {
 }
 .secret-box .btn {
   font-family: var(--font-sans);
+}
+
+/* The printable shortcuts sheet (PRD B-7): two columns on screen when there's room, one
+   A4/Letter page on paper with the app's chrome hidden. */
+.shortcut-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: var(--space-5);
+}
+.shortcut-group h2 {
+  font-size: var(--size-h3);
+}
+@media print {
+  .nav,
+  .skip-link,
+  .no-print,
+  .toast-region {
+    display: none !important;
+  }
+  .shell {
+    display: block;
+  }
+  .shortcuts-page {
+    max-width: none;
+    padding: 0;
+    color: var(--text);
+    font-size: 10pt;
+  }
+  .shortcuts-page .shortcut-groups {
+    grid-template-columns: 1fr 1fr;
+    gap: 12pt;
+  }
+  .shortcuts-page .table td {
+    padding: 1pt 4pt;
+  }
+}
+
+/* An overdue date reads as such in words; weight, not color, makes it stand out. */
+.overdue {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Figures on the administration overview. */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--space-4);
+  margin: 0 0 var(--space-3);
+}
+.stat dt {
+  color: var(--text-soft);
+  font-size: var(--size-small);
+}
+.stat dd {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+.stat-value {
+  font-size: var(--size-h2);
+  font-weight: 700;
+}
+.inline-icon {
+  margin-left: var(--space-1);
+  vertical-align: -2px;
+  color: var(--success);
 }

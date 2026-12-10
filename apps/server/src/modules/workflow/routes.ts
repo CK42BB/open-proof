@@ -27,12 +27,14 @@ import {
 } from '@opensuite/proof-shared';
 import type { Ctx } from '../../context.js';
 import type { UsersTable } from '../../db/schema.js';
-import { forbidden, notFound } from '../../lib/errors.js';
+import { conflict, forbidden, notFound } from '../../lib/errors.js';
 import { route } from '../../lib/route.js';
-import { nowIso } from '../../lib/time.js';
+import { HOUR, nowIso } from '../../lib/time.js';
+import { waitingOn, when } from '../../jobs/workflow.js';
+import { notifyPeople } from '../notifications/service.js';
 import { proofAccess, type ProofAccess } from '../proofs/access.js';
 import { toProofs } from '../proofs/service.js';
-import { listActivity } from '../activity/service.js';
+import { listActivity, noteActivity } from '../activity/service.js';
 import {
   addParticipants,
   decide,
@@ -292,6 +294,67 @@ export function workflowRoutes(app: FastifyInstance, ctx: Ctx) {
         review: await reviewState(ctx, await proofAccess(ctx, principal, pa.proof.id)),
         links: r.links,
       };
+    },
+  });
+
+  route(app, ctx, {
+    method: 'POST',
+    url: '/proofs/:id/review/nudge',
+    summary: 'Remind everyone in the running stage who hasn’t decided yet (once an hour per proof)',
+    tags: ['review'],
+    rateLimit: { max: 10, timeWindow: '1 minute' },
+    handler: async ({ params, user, principal }): Promise<{ reminded: number }> => {
+      const pa = await proofAccess(ctx, principal, params.id!);
+      requireManage(pa);
+      const recent = await ctx.db
+        .selectFrom('activity')
+        .select('created_at')
+        .where('proof_id', '=', pa.proof.id)
+        .where('type', '=', 'reminder.nudged')
+        .where('created_at', '>', new Date(Date.now() - HOUR).toISOString())
+        .executeTakeFirst();
+      if (recent)
+        throw conflict(
+          'Reviewers were reminded less than an hour ago. Give them a little time, or record a decision they gave you.',
+        );
+      const stages = await ctx.db
+        .selectFrom('proof_stages')
+        .select(['id', 'name', 'position', 'due_at'])
+        .where('proof_id', '=', pa.proof.id)
+        .where('status', '=', 'active')
+        .execute();
+      let reminded = 0;
+      for (const st of stages) {
+        const waiting = await waitingOn(ctx, {
+          id: st.id,
+          proof_id: pa.proof.id,
+          position: st.position,
+          current_version_id: pa.proof.current_version_id,
+        });
+        if (!waiting.length) continue;
+        reminded += waiting.length;
+        await notifyPeople(ctx, waiting, {
+          kind: 'due_soon',
+          proofId: pa.proof.id,
+          threadId: null,
+          actor: { type: 'user', id: user.id },
+          title: `${user.display_name} is waiting for your decision on ${pa.proof.name}`,
+          text: st.due_at
+            ? `Your decision is needed in “${st.name}”, due ${when(st.due_at)}.`
+            : `Your decision is needed in “${st.name}”.`,
+          url: `/proofs/${pa.proof.id}`,
+          urgent: true,
+        });
+      }
+      if (!reminded) throw conflict('Everyone in the running stage has already decided.');
+      await noteActivity(ctx, {
+        projectId: pa.proof.project_id,
+        proofId: pa.proof.id,
+        actor: { type: 'user', id: user.id },
+        type: 'reminder.nudged',
+        data: { waiting: reminded },
+      });
+      return { reminded };
     },
   });
 

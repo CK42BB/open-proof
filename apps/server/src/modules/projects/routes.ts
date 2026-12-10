@@ -65,6 +65,7 @@ export function projectRoutes(app: FastifyInstance, ctx: Ctx) {
             id,
             name: body.name,
             description: body.description,
+            client: body.client,
             status: 'active',
             due_at: body.dueAt ?? null,
             created_by: user.id,
@@ -145,6 +146,7 @@ export function projectRoutes(app: FastifyInstance, ctx: Ctx) {
       }
       if (body.name !== undefined) patch.name = body.name;
       if (body.description !== undefined) patch.description = body.description;
+      if (body.client !== undefined) patch.client = body.client;
       if (body.dueAt !== undefined) patch.due_at = body.dueAt;
       if (body.defaultTemplateId !== undefined) {
         if (body.defaultTemplateId) {

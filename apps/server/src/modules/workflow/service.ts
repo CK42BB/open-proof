@@ -1654,6 +1654,23 @@ async function commitDecision(
       proofId: proof.id,
       ip: meta.ip,
     });
+  // PRD C-2: decisions are in the audit log too, next to sign-ins, shares and downloads.
+  await audit(ctx, {
+    actorId: t.recordedBy?.id ?? (t.ref.type === 'user' ? t.ref.id : null),
+    action: 'decision.record',
+    targetType: 'proof',
+    targetId: proof.id,
+    ip: meta.ip || null,
+    metadata: {
+      decisionId: id,
+      decision: input.decision,
+      version: version.number,
+      sha256: version.sha256,
+      stage: stage.name,
+      reviewer: { type: t.ref.type, id: t.ref.id, email: t.who.email },
+      ...(t.recordedBy ? { onBehalfReason: t.recordedBy.reason } : {}),
+    },
+  });
   await noteActivity(ctx, {
     projectId: proof.project_id,
     proofId: proof.id,

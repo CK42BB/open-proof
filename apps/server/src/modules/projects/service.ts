@@ -79,6 +79,7 @@ export function toProject(
     id: row.id,
     name: row.name,
     description: row.description,
+    client: row.client ?? '',
     status: row.status as Project['status'],
     dueAt: row.due_at,
     createdBy: row.created_by,
