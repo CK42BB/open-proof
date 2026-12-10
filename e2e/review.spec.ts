@@ -236,6 +236,7 @@ test.describe.serial('proof review', () => {
       const chooser = owner.waitForEvent('filechooser');
       await owner.getByRole('button', { name: 'New version' }).click();
       await (await chooser).setFiles(path.join(files, file));
+      await owner.getByRole('button', { name: 'Upload version' }).click();
       const sheet = owner.getByRole('dialog', { name: `Open comments from v${v - 1}` });
       await expect(sheet).toBeVisible({ timeout: 60_000 });
       await expect(sheet).toContainText('Typo in the heading on page 12');

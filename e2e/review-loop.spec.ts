@@ -59,6 +59,7 @@ async function twoVersions(page: Page, first: string, second: string, name: stri
   const again = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'New version' }).click();
   await (await again).setFiles(path.join(files, second));
+  await page.getByRole('button', { name: 'Upload version' }).click();
   await expect(page.getByRole('link', { name: 'Compare' })).toBeVisible({ timeout: 60_000 });
   await page.getByRole('link', { name: 'Compare' }).click();
   await expect(page).toHaveURL(/\/compare\?/);
@@ -194,6 +195,8 @@ test.describe.serial('review loop', () => {
     const chooser = owner.waitForEvent('filechooser');
     await owner.getByRole('button', { name: 'New version' }).click();
     await (await chooser).setFiles(path.join(files, 'Tidewell banner v2.png'));
+    await owner.getByLabel('What changed (optional)').fill('Warmer cup, bigger headline');
+    await owner.getByRole('button', { name: 'Upload version' }).click();
     await expect(owner.getByRole('complementary', { name: 'Review' })).toContainText('In review', {
       timeout: 30_000,
     });

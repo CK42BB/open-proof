@@ -47,7 +47,7 @@ import { useProjects } from '../lib/projects';
 import { onEvent } from '../lib/realtime';
 import { personName, useReview, useVersion } from '../lib/review';
 import { toastError, useStore } from '../lib/store';
-import { ACCEPT, onUploadDone, useUploads } from '../lib/uploads';
+import { ACCEPT, onUploadDone } from '../lib/uploads';
 import { RenderState } from '../components/RenderState';
 import { UploadTray } from '../components/UploadTray';
 import { Alert, Modal, Spinner, Switch, useTitle } from '../components/ui';
@@ -64,6 +64,7 @@ import { GuestCoach } from './GuestCoach';
 import { GuestIdentity } from './GuestIdentity';
 import { IdentifySheet } from './IdentifySheet';
 import { viewerShortcutRows } from '../components/GlobalShortcuts';
+import { NewVersionDialog } from './NewVersionDialog';
 import { ReviewPanel } from './ReviewPanel';
 import { ensureDerived } from '../lib/media/derive';
 import { MediaViewer } from './media/MediaViewer';
@@ -157,6 +158,7 @@ export function ProofView() {
   const [carryFor, setCarryFor] = useState<string | null>(null);
   const awaitingCarry = useRef<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [versionFile, setVersionFile] = useState<File | null>(null);
   useTitle(proof?.name ?? t('Proof'));
 
   const [page, setPage] = useState(() => Math.max(0, Number(params.get('page') ?? 1) - 1));
@@ -545,7 +547,18 @@ export function ProofView() {
   );
 
   return (
-    <div className={`viewer${focus ? ' focus' : ''}${panel ? ' with-panel' : ''}`}>
+    <div
+      className={`viewer${focus ? ' focus' : ''}${panel ? ' with-panel' : ''}`}
+      // Drop a file anywhere on the viewer to make it the next version (PRD U-3).
+      onDragOver={(e) => {
+        if (canUpload && e.dataTransfer.types.includes('Files')) e.preventDefault();
+      }}
+      onDrop={(e) => {
+        if (!canUpload || !e.dataTransfer.files.length) return;
+        e.preventDefault();
+        setVersionFile(e.dataTransfer.files[0]!);
+      }}
+    >
       <header className="viewer-bar">
         {me ? (
           <Link
@@ -701,7 +714,7 @@ export function ProofView() {
               hidden
               onChange={(e) => {
                 const f = e.target.files?.[0];
-                if (f) useUploads.getState().add([f], { proofId: proof.id });
+                if (f) setVersionFile(f);
                 e.target.value = '';
               }}
             />
@@ -1023,6 +1036,14 @@ export function ProofView() {
           <CarrySheet versionId={carryFor} users={users} onClose={() => setCarryFor(null)} />
         )}
       <UploadTray />
+      {versionFile && (
+        <NewVersionDialog
+          file={versionFile}
+          proofId={proof.id}
+          proofName={proof.name}
+          onClose={() => setVersionFile(null)}
+        />
+      )}
     </div>
   );
 }

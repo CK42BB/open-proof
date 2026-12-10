@@ -577,6 +577,14 @@ const Pins = memo(function Pins({
               <Lock size={10} strokeWidth={2.5} aria-hidden="true" />
             )}
             {th.status === 'resolved' && <Check size={10} strokeWidth={3} aria-hidden="true" />}
+            {/* PRD V-6: the comment on hover or keyboard focus (the label already says it). */}
+            {th.comments[0]?.body && (
+              <span className="pin-preview" aria-hidden="true">
+                {th.comments[0].body.length > 140
+                  ? `${th.comments[0].body.slice(0, 140)}…`
+                  : th.comments[0].body}
+              </span>
+            )}
           </button>
         ) : null,
       )}

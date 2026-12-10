@@ -51,6 +51,7 @@ import { sortLabels } from '../lib/labels';
 import { templatesForProject } from '../lib/templates';
 import { Switch } from '../components/ui';
 import { onEvent } from '../lib/realtime';
+import { NewVersionDialog } from '../viewer/NewVersionDialog';
 import './projects.css';
 
 const access = (p: Project) => ({
@@ -70,6 +71,7 @@ export function ProjectPage() {
     null | 'folder' | 'members' | 'settings' | 'share' | { proof: Proof }
   >(null);
   const [dragging, setDragging] = useState(false);
+  const [versionDrop, setVersionDrop] = useState<{ proof: Proof; file: File } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const addUploads = useUploads((s) => s.add);
   const [announce, setAnnounce] = useState({ text: '', n: 0 });
@@ -373,7 +375,11 @@ export function ProjectPage() {
         <ul className="proof-grid" aria-label={t('Proofs')}>
           {here.map((p) => (
             <li key={p.id}>
-              <ProofCard proof={p} onEdit={canEdit ? () => setDialog({ proof: p }) : undefined} />
+              <ProofCard
+                proof={p}
+                onEdit={canEdit ? () => setDialog({ proof: p }) : undefined}
+                onDropVersion={canEdit ? (file) => setVersionDrop({ proof: p, file }) : undefined}
+              />
             </li>
           ))}
         </ul>
@@ -411,16 +417,55 @@ export function ProjectPage() {
           </button>
         </Alert>
       )}
+      {versionDrop && (
+        <NewVersionDialog
+          file={versionDrop.file}
+          proofId={versionDrop.proof.id}
+          proofName={versionDrop.proof.name}
+          onClose={() => setVersionDrop(null)}
+        />
+      )}
     </div>
   );
 }
 
-function ProofCard({ proof, onEdit }: { proof: Proof; onEdit?: () => void }) {
+function ProofCard({
+  proof,
+  onEdit,
+  onDropVersion,
+}: {
+  proof: Proof;
+  onEdit?: () => void;
+  /** Drop a file on a proof to make it the next version (PRD U-3), not a new proof. */
+  onDropVersion?: (file: File) => void;
+}) {
   const v = proof.currentVersion;
   const thumb = v?.pages[0]?.thumb;
   const Icon = proof.kind === 'pdf' ? FileText : FileImage;
+  const [over, setOver] = useState(false);
   return (
-    <article className="proof-card">
+    <article
+      className={`proof-card${over ? ' drop-version' : ''}`}
+      onDragOver={(e) => {
+        if (!onDropVersion || proof.lockedAt || !e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        if (!onDropVersion || proof.lockedAt || !e.dataTransfer.files.length) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setOver(false);
+        onDropVersion(e.dataTransfer.files[0]!);
+      }}
+    >
+      {over && (
+        <span className="drop-version-label" aria-hidden="true">
+          {t('Drop to add a new version')}
+        </span>
+      )}
       <Link to={`/proofs/${proof.id}`} className="proof-thumb" aria-label={proof.name}>
         {thumb ? (
           <img src={thumb} alt="" loading="lazy" />
