@@ -406,7 +406,11 @@ export function ProofView() {
     if (draft && window.matchMedia('(max-width: 760px)').matches) setPanel(null);
   }, [draft]);
 
-  const post = async (body: string, visibility: ThreadVisibility): Promise<void> => {
+  const post = async (
+    body: string,
+    visibility: ThreadVisibility,
+    mentions: Array<{ type: 'user' | 'guest'; id: string }> = [],
+  ): Promise<void> => {
     if (!draft || !version) return;
     if (needsIdentity)
       return new Promise<void>((resolve, reject) =>
@@ -426,6 +430,7 @@ export function ProofView() {
                   color,
                   visibility: 'everyone',
                   body,
+                  mentions,
                 }),
               )
               .then((th) => {
@@ -446,6 +451,7 @@ export function ProofView() {
       color,
       visibility,
       body,
+      mentions,
     });
     useReview.getState().upsertThread(th);
     useReview.getState().select(th.id);

@@ -911,3 +911,71 @@ kbd {
     min-height: 44px;
   }
 }
+
+/* Formatted comment text (components/RichText.tsx). */
+.rich-text {
+  white-space: normal;
+}
+.rich-text p,
+.rich-text ul {
+  margin: 0 0 var(--space-2);
+}
+.rich-text > :last-child {
+  margin-bottom: 0;
+}
+.rich-text ul {
+  padding-left: var(--space-5);
+}
+.rich-text code {
+  padding: 0 var(--space-1);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  background: var(--bg-sunken);
+  border-radius: var(--radius-sm);
+}
+.rich-text a {
+  overflow-wrap: anywhere;
+}
+.mention {
+  padding: 0 2px;
+  color: var(--mention-text);
+  font-weight: 600;
+  background: var(--mention-bg);
+  border-radius: var(--radius-sm);
+}
+
+/* @mention suggestions under a comment box. */
+.mention-field {
+  position: relative;
+}
+.mention-field textarea {
+  width: 100%;
+}
+.mention-list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 20;
+  min-width: 220px;
+  max-width: 100%;
+  margin: var(--space-1) 0 0;
+  padding: var(--space-1);
+  list-style: none;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+.mention-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.mention-list li.active,
+.mention-list li:hover {
+  background: var(--bg-active);
+}
