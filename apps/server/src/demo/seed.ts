@@ -4,75 +4,12 @@
 // Everything goes through the public API (in-process), exactly as the web app would do it.
 // Every person, company, address and comment here is invented.
 /* eslint-disable @typescript-eslint/no-explicit-any -- untyped API responses, read only by this seed */
-import { product } from '@opensuite/brand';
 import type { BuiltApp } from '../app.js';
+import { Session } from './session.js';
 import { cataloguePdf, logoSvg, menuPdf, poster, socialSquare, story } from './artwork.js';
 
 export const DEMO_EMAIL = 'demo@harrowpine.example';
 const DOMAIN = 'harrowpine.example';
-
-class Session {
-  cookie = '';
-  constructor(
-    private built: BuiltApp,
-    readonly ip: string,
-  ) {}
-
-  async req<T = any>(
-    method: string,
-    url: string,
-    body?: unknown,
-    headers: Record<string, string> = {},
-  ) {
-    const res = await this.built.app.inject({
-      method: method as 'GET',
-      url: `/api/v1${url}`,
-      remoteAddress: this.ip,
-      payload: body === undefined ? undefined : Buffer.isBuffer(body) ? body : (body as object),
-      headers: {
-        ...(this.cookie ? { cookie: this.cookie } : {}),
-        ...(method !== 'GET' ? { [product.csrfHeader.toLowerCase()]: '1' } : {}),
-        ...headers,
-      },
-    });
-    const set = res.headers['set-cookie'];
-    for (const c of Array.isArray(set) ? set : set ? [set] : []) {
-      const [pair] = c.split(';');
-      if (pair?.startsWith(`${product.sessionCookie}=`)) this.cookie = pair;
-    }
-    if (res.statusCode >= 400)
-      throw new Error(`${method} ${url} → ${res.statusCode}: ${res.body.slice(0, 300)}`);
-    return { body: (res.body ? JSON.parse(res.body) : null) as T, headers: res.headers };
-  }
-
-  post = <T = any>(url: string, body: unknown = {}) =>
-    this.req<T>('POST', url, body).then((r) => r.body);
-  patch = <T = any>(url: string, body: unknown = {}) =>
-    this.req<T>('PATCH', url, body).then((r) => r.body);
-  get = <T = any>(url: string) => this.req<T>('GET', url).then((r) => r.body);
-  put = <T = any>(url: string, body: unknown = {}) =>
-    this.req<T>('PUT', url, body).then((r) => r.body);
-
-  /** Upload through the tus endpoint, like the browser does. */
-  async upload(meta: Record<string, string | undefined>, bytes: Buffer) {
-    const enc = Object.entries(meta)
-      .filter(([, v]) => v)
-      .map(([k, v]) => `${k} ${Buffer.from(v!).toString('base64')}`)
-      .join(',');
-    const created = await this.req('POST', '/uploads', undefined, {
-      'tus-resumable': '1.0.0',
-      'upload-length': String(bytes.length),
-      'upload-metadata': enc,
-    });
-    const url = String(created.headers.location).replace('/api/v1', '');
-    await this.req('PATCH', url, bytes, {
-      'tus-resumable': '1.0.0',
-      'upload-offset': '0',
-      'content-type': 'application/offset+octet-stream',
-    });
-    return this.get<{ proofId: string; versionId: string }>(url);
-  }
-}
 
 interface Person {
   key: string;
@@ -96,7 +33,7 @@ const arrow = (from: Pt, to: Pt) => ({ type: 'arrow', from, to });
 export async function seedDemo(built: BuiltApp, opts: { password: string }) {
   const ctx = built.ctx;
   let ipSeq = 0;
-  const session = () => new Session(built, `10.77.0.${++ipSeq}`);
+  const session = () => new Session(built.app, `10.77.0.${++ipSeq}`);
   const info = await session().get<{ setupRequired: boolean }>('/info');
   if (!info.setupRequired)
     throw new Error(

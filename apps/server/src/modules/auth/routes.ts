@@ -18,6 +18,7 @@ import {
   type ServerInfo,
   type Session,
 } from '@opensuite/proof-shared';
+import { seedSampleProject } from '../../demo/sample.js';
 import type { Ctx } from '../../context.js';
 import { json } from '../../db/index.js';
 import {
@@ -118,6 +119,11 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         ip: req.ip,
         metadata: { reviewFocus: focus, sampleProject: body.sampleProject },
       });
+      if (body.sampleProject)
+        ctx.tasks.run('sample-project', async () => {
+          const r = await seedSampleProject(app, ctx, owner.id);
+          await ctx.settings.update({ sampleProofId: r.bannerProofId, sampleMadeAt: nowIso() });
+        });
       await createSession(ctx, owner.id, req, reply);
       return { me: toMe(owner) };
     },

@@ -63,7 +63,7 @@ import { STATUS } from '../components/StatusChip';
 import { GuestCoach } from './GuestCoach';
 import { GuestIdentity } from './GuestIdentity';
 import { IdentifySheet } from './IdentifySheet';
-import { globalShortcutRows } from '../components/GlobalShortcuts';
+import { viewerShortcutRows } from '../components/GlobalShortcuts';
 import { ReviewPanel } from './ReviewPanel';
 import { ensureDerived } from '../lib/media/derive';
 import { MediaViewer } from './media/MediaViewer';
@@ -1040,68 +1040,7 @@ function ShortcutsModal({
   enabled: boolean;
   onToggle: (on: boolean) => void;
 }) {
-  type Row = [string, string];
-  const video = media === 'video';
-  const mediaRows: Row[] = media
-    ? [
-        [t('Space'), t('Play or pause (works even with single-key shortcuts off)')],
-        ['J / K / L', t('Play backwards / pause / play (press again to go faster)')],
-        [
-          t('K + J / K + L'),
-          video ? t('Step one frame back / forward') : t('Step 0.1 s back / forward'),
-        ],
-        [
-          ', / .',
-          video
-            ? t('Previous / next frame (Shift: 10 frames)')
-            : t('Back / forward 0.1 s (Shift: 1 s)'),
-        ],
-        ['I / O', t('Mark in / out (a range to loop or comment on)')],
-        ['M', t('Mute or unmute')],
-        ['[ / ]', t('Previous / next comment in time')],
-        [
-          t('On the timeline'),
-          video
-            ? t(
-                'Arrow keys move by a frame (Shift: 10), Page Up / Page Down by a second, Home and End jump to the ends',
-              )
-            : t(
-                'Arrow keys move by 0.1 s (Shift: 1 s), Page Up / Page Down by 5 s, Home and End jump to the ends',
-              ),
-        ],
-      ]
-    : [];
-  const artworkRows: Row[] =
-    media === 'audio'
-      ? []
-      : [
-          ['H', t('Pan tool')],
-          ['C', t('Comment (pin) tool')],
-          ['R', t('Rectangle tool (in the comments list: resolve or reopen)')],
-          ['E', t('Ellipse tool')],
-          ['A', t('Arrow tool')],
-          ['D', t('Draw tool')],
-          ...(isPdf ? ([['T', t('Highlight text tool')]] as Row[]) : []),
-          [t('Enter'), t('On the artwork: place a comment with the keyboard')],
-          [t('Arrow keys'), t('Pan, or move the crosshair (Shift: faster)')],
-          [t('Space + drag'), t('Pan with any tool')],
-          ['0', t('Fit to screen')],
-          ['1', t('Actual size')],
-          ['+ / −', t('Zoom in / out')],
-          [t('Ctrl/⌘ + scroll'), t('Zoom around the pointer')],
-        ];
-  const rows: Row[] = [
-    ['?', t('Show this list')],
-    ...globalShortcutRows(),
-    ...mediaRows,
-    ...artworkRows,
-    ...(media === 'audio' ? ([[t('Ctrl/⌘ + scroll'), t('Zoom the waveform')]] as Row[]) : []),
-    ...(isPdf ? ([[t('Page Up / Page Down'), t('Previous / next page')]] as Row[]) : []),
-    ...(media ? [] : ([['J / K', t('Next / previous open comment')]] as Row[])),
-    ['F', t('Focus mode: hide everything but the artwork')],
-    [t('Esc'), t('Cancel a comment, leave focus mode, clear the selection')],
-    [t('Ctrl/⌘ + Enter'), t('Post a comment or reply')],
-  ];
+  const rows = viewerShortcutRows(media, isPdf);
   return (
     <Modal title={t('Keyboard shortcuts')} onClose={onClose}>
       <Switch

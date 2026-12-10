@@ -63,6 +63,7 @@ export const UpdateProfileInput = z
         emailDelayMinutes: z.number().int().min(0).max(1440),
         quietHours: z.object({ enabled: z.boolean(), start: hhmm, end: hhmm }),
         timeDisplay: z.enum(['timecode', 'frames', 'seconds']),
+        firstReviewDismissed: z.boolean(),
       })
       .partial(),
   })

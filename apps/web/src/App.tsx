@@ -25,6 +25,7 @@ import { useGuest } from './lib/guest';
 import { GuestHome, GuestSignedOut, RedeemPage, SharePage } from './pages/Guest';
 import { MyReviews } from './pages/MyReviews';
 import { CHAT_LINK_KEY, ChatLinkPage } from './pages/ChatLinkPage';
+import { ShortcutsPage } from './pages/ShortcutsPage';
 import { SearchPage } from './pages/SearchPage';
 import { VerifyPage } from './pages/VerifyPage';
 import { QuickSwitcher } from './components/QuickSwitcher';
@@ -198,6 +199,7 @@ function Routed() {
                 <Route path="/reviews" element={<MyReviews />} />
                 <Route path="/admin/*" element={<AdminPage />} />
                 <Route path="/search" element={<SearchPage />} />
+                <Route path="/shortcuts" element={<ShortcutsPage />} />
                 <Route path="/verify/:id" element={<VerifyPage />} />
                 <Route path="/chat/link" element={<ChatLinkPage />} />
                 <Route path="*" element={<NotFound />} />

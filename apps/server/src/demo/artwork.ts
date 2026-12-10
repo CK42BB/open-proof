@@ -4,12 +4,12 @@
 import sharp from 'sharp';
 import { makeImagePdf } from '../lib/pdf-writer.js';
 
-const FONT = 'font-family="\'Helvetica Neue\', Helvetica, Arial, sans-serif"';
+export const FONT = 'font-family="\'Helvetica Neue\', Helvetica, Arial, sans-serif"';
 
-const svgDoc = (w: number, h: number, body: string) =>
+export const svgDoc = (w: number, h: number, body: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`;
 
-const raster = (svg: string, format: 'png' | 'jpeg' = 'png') =>
+export const raster = (svg: string, format: 'png' | 'jpeg' = 'png') =>
   format === 'jpeg'
     ? sharp(Buffer.from(svg)).flatten({ background: '#ffffff' }).jpeg({ quality: 88 }).toBuffer()
     : sharp(Buffer.from(svg)).png().toBuffer();
@@ -98,7 +98,7 @@ export const logoSvg = () =>
 const pagePx = { w: 1240, h: 1754 }; // A5 at 300 dpi
 const pagePt = { w: 420, h: 595 };
 
-async function pages(svgs: string[], px = pagePx, pt = pagePt) {
+export async function pages(svgs: string[], px = pagePx, pt = pagePt) {
   const out = [];
   for (const s of svgs) out.push({ jpeg: await raster(svgDoc(px.w, px.h, s), 'jpeg'), px, pt });
   return makeImagePdf(out);

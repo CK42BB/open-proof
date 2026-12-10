@@ -3,13 +3,13 @@
 // user turns on notifications for this device. Titles come from the push payload; nothing
 // product-specific is written here, so a rename never touches this file.
 // Ported from Chat apps/web/public/sw.js @ 7a59d48.
-const SHELL = 'shell-v1';
+const SHELL = 'shell-v2';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(SHELL)
-      .then((c) => c.addAll(['/', '/icon.svg']))
+      .then((c) => c.addAll(['/', '/icon.svg', '/icon-192.png']))
       .catch(() => {})
       .then(() => self.skipWaiting()),
   );
@@ -48,7 +48,8 @@ self.addEventListener('push', (event) => {
       return self.registration.showNotification(data.title || self.registration.scope, {
         body: data.body || '',
         tag: data.tag,
-        icon: '/icon.svg',
+        icon: '/icon-192.png',
+        badge: '/icon-192.png',
         data: { url },
       });
     }),

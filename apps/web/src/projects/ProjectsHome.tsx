@@ -10,6 +10,7 @@ import { plural, t } from '../lib/i18n';
 import { useProjects } from '../lib/projects';
 import { useStore } from '../lib/store';
 import { Alert, EmptyState, Field, Modal, Spinner, useTitle } from '../components/ui';
+import { FirstReview } from './FirstReview';
 import './projects.css';
 
 export function ProjectsHome() {
@@ -46,6 +47,8 @@ export function ProjectsHome() {
           </button>
         )}
       </header>
+
+      {canCreate && <FirstReview />}
 
       {steps.some((s) => !s.done) && (
         <section className="card" aria-labelledby="getting-started">
@@ -103,6 +106,11 @@ export function ProjectsHome() {
                 'A project holds the work for one client or campaign. Upload files to it, then collect feedback.',
               )
             : t('When someone adds you to a project, it shows up here.')}
+          {!canCreate && (
+            <p>
+              <Link to="/reviews">{t('See what’s waiting for your review')}</Link>
+            </p>
+          )}
         </EmptyState>
       )}
       {active.length > 0 && <ProjectGrid projects={active} />}

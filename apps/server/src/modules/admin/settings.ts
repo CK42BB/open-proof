@@ -12,6 +12,8 @@ export const DEFAULT_SETTINGS: OrgSettings = {
   reviewFocus: 'mixed',
   defaultCanvas: 'neutral-gray',
   sampleProjectRequested: false,
+  sampleProofId: null,
+  sampleMadeAt: null,
   maxUploadMb: 5120,
   confirmOpenComments: true,
   privacyNoticeUrl: '',
