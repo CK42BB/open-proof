@@ -71,3 +71,14 @@ test('the app is installable: manifest, icons and a service worker', async ({ br
   const scope = await page.evaluate(async () => (await navigator.serviceWorker.ready).scope);
   expect(new URL(scope).pathname).toBe('/');
 });
+
+test('administration opens on an overview, and lists guests', async ({ browser }) => {
+  const page = await (await browser.newContext({ storageState: OWNER_SESSION })).newPage();
+  await page.goto('/admin');
+  await expect(page).toHaveURL(/\/admin\/overview$/);
+  for (const h of ['Work', 'Storage', 'Previews'])
+    await expect(page.getByRole('heading', { name: h, level: 2 })).toBeVisible();
+  await expect(page.getByText('Uploaded files')).toBeVisible();
+  await page.getByRole('link', { name: 'Guests', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /guests?$|No guests yet/ })).toBeVisible();
+});

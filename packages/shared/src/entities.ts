@@ -910,3 +910,55 @@ export interface ImportRun {
   finishedAt: string | null;
   undoneAt: string | null;
 }
+
+// ----- Administration overview (M6, PRD C-1) -----
+
+export interface AdminOverview {
+  counts: {
+    people: number;
+    guests: number;
+    projects: number;
+    proofs: number;
+    versions: number;
+    activeReviews: number;
+    overdueReviews: number;
+  };
+  storage: {
+    kind: 'local' | 's3';
+    /** Uploaded originals. */
+    originalBytes: number;
+    /** Previews, tiles and other files made from them. */
+    renditionBytes: number;
+    /** Local disk only: free and total space where the data lives. */
+    freeBytes: number | null;
+    totalBytes: number | null;
+  };
+  renders: {
+    queued: number;
+    running: number;
+    /** Since this time yesterday. */
+    done24h: number;
+    failed24h: number;
+    avgSeconds24h: number | null;
+    oldestQueuedAt: string | null;
+    recentFailures: Array<{
+      proofId: string;
+      proofName: string;
+      versionNumber: number;
+      format: string;
+      error: string;
+      at: string;
+    }>;
+  };
+}
+
+export interface AdminGuest {
+  id: string;
+  name: string;
+  email: string;
+  verified: boolean;
+  createdAt: string;
+  lastSeenAt: string | null;
+  /** Proofs they were asked to review. */
+  proofCount: number;
+}

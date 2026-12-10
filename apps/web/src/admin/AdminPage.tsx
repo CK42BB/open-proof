@@ -33,6 +33,7 @@ import {
 } from '../components/ui';
 import { LoadError, useLoad } from './common';
 import { LabelsAdmin } from './LabelsAdmin';
+import { GuestsAdmin, OverviewAdmin } from './OverviewAdmin';
 import { IntegrationsAdmin } from './IntegrationsAdmin';
 import { ImportAdmin } from './import/ImportAdmin';
 import { RetentionAdmin, ReviewsAdmin } from './ReviewsAdmin';
@@ -55,8 +56,14 @@ export function AdminPage() {
         <h1>{t('Administration')}</h1>
       </header>
       <nav className="tabs" aria-label={t('Administration sections')}>
+        <NavLink to="/admin/overview" className={tab}>
+          {t('Overview')}
+        </NavLink>
         <NavLink to="/admin/people" className={tab}>
           {t('People')}
+        </NavLink>
+        <NavLink to="/admin/guests" className={tab}>
+          {t('Guests')}
         </NavLink>
         <NavLink to="/admin/invites" className={tab}>
           {t('Invites')}
@@ -84,8 +91,10 @@ export function AdminPage() {
         </NavLink>
       </nav>
       <Routes>
-        <Route index element={<Navigate to="people" replace />} />
+        <Route index element={<Navigate to="overview" replace />} />
+        <Route path="overview" element={<OverviewAdmin />} />
         <Route path="people" element={<People />} />
+        <Route path="guests" element={<GuestsAdmin />} />
         <Route path="invites" element={<Invites />} />
         <Route path="organization" element={<Organization />} />
         <Route path="labels" element={<LabelsAdmin />} />

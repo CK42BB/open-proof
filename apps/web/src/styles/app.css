@@ -987,3 +987,29 @@ fieldset > legend {
   color: var(--text);
   font-weight: 600;
 }
+
+/* Figures on the administration overview. */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--space-4);
+  margin: 0 0 var(--space-3);
+}
+.stat dt {
+  color: var(--text-soft);
+  font-size: var(--size-small);
+}
+.stat dd {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+.stat-value {
+  font-size: var(--size-h2);
+  font-weight: 700;
+}
+.inline-icon {
+  margin-left: var(--space-1);
+  vertical-align: -2px;
+  color: var(--success);
+}

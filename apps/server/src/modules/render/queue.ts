@@ -2,7 +2,7 @@
 // The persisted render queue (PRD §8.6 step 2). Jobs live in `render_jobs`, so they survive a
 // restart; a claimed job holds a lease (`locked_until`) and goes back to the queue if the server
 // dies mid-job. Each job runs in an isolated child process (runner.ts).
-import { mkdir, readdir, rm } from 'node:fs/promises';
+import { mkdir, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { RenderErrorCode } from '@opensuite/proof-shared';
 import type { Ctx } from '../../context.js';
@@ -371,8 +371,11 @@ export class RenderQueue {
     const rows: RenditionsTable[] = [];
     const now = nowIso();
     for (const f of output.files) {
+      // Sizes feed the storage figures on the administration overview (PRD C-1).
+      const size = (await stat(path.join(outDir, f.path)).catch(() => null))?.size ?? 0;
       await ctx.storage.putFile(prefix + f.path, path.join(outDir, f.path), f.mime, { move: true });
-      const tiles = f.kind === 'tiles' ? await this.storeTiles(prefix, outDir, f) : 0;
+      const stored = f.kind === 'tiles' ? await this.storeTiles(prefix, outDir, f) : null;
+      const tiles = stored?.count ?? 0;
       rows.push({
         id: ulid(),
         version_id: version.id,
@@ -382,7 +385,7 @@ export class RenderQueue {
         storage_key: prefix + f.path,
         width: f.width ?? null,
         height: f.height ?? null,
-        bytes: 0,
+        bytes: size + (stored?.bytes ?? 0),
         mime: f.mime,
         produced_by: 'server',
         meta_json: JSON.stringify({ ...(f.meta ?? {}), ...(tiles ? { tiles } : {}) }),
@@ -437,14 +440,16 @@ export class RenderQueue {
   private async storeTiles(prefix: string, outDir: string, f: OutFile) {
     const dir = f.path.replace(/\.dzi$/, '_files');
     let count = 0;
+    let bytes = 0;
     const entries = await readdir(path.join(outDir, dir), { recursive: true, withFileTypes: true });
     for (const e of entries) {
       if (!e.isFile()) continue;
       const abs = path.join(e.parentPath, e.name);
       const rel = path.relative(outDir, abs).split(path.sep).join('/');
+      bytes += (await stat(abs).catch(() => null))?.size ?? 0;
       await this.ctx.storage.putFile(prefix + rel, abs, 'image/webp', { move: true });
       count += 1;
     }
-    return count;
+    return { count, bytes };
   }
 }
