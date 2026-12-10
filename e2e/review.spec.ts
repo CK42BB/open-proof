@@ -149,7 +149,7 @@ test.describe.serial('proof review', () => {
     await expect(pin).toBeVisible();
     await pin.click();
     await ana.getByRole('button', { name: 'Reply' }).click();
-    await ana.getByRole('combobox', { name: 'Reply' }).fill('Making it 20% bigger');
+    await ana.getByRole('textbox', { name: 'Reply' }).fill('Making it 20% bigger');
     await ana.getByRole('button', { name: 'Reply', exact: true }).last().click();
     await owner
       .getByRole('button', { name: /Logo needs more room/ })

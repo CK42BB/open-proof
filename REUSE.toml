@@ -16,6 +16,13 @@ SPDX-FileCopyrightText = "2026 The OpenProof contributors"
 SPDX-License-Identifier = "CC-BY-4.0"
 
 [[annotations]]
+# Original sample-project media, made by scripts/sample-clip/make.mjs from SVG drawn in the script.
+path = ["apps/server/assets/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 The OpenProof contributors"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+[[annotations]]
 path = ["CODE_OF_CONDUCT.md"]
 precedence = "override"
 SPDX-FileCopyrightText = "Contributor Covenant contributors"

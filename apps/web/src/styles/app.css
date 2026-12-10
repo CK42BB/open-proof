@@ -872,7 +872,10 @@ kbd {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
 }
-.shortcuts td:first-child {
+.shortcuts td:first-child,
+.shortcuts th[scope='row'] {
+  font-weight: 400;
+  text-align: left;
   white-space: nowrap;
 }
 .nav-search {

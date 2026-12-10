@@ -12,12 +12,18 @@ function Table({ id, title, rows }: { id: string; title: string; rows: Row[] }) 
     <section aria-labelledby={id} className="shortcut-group">
       <h2 id={id}>{title}</h2>
       <table className="table shortcuts">
+        <thead className="sr-only">
+          <tr>
+            <th scope="col">{t('Keys')}</th>
+            <th scope="col">{t('Action')}</th>
+          </tr>
+        </thead>
         <tbody>
           {rows.map(([k, v]) => (
             <tr key={k + v}>
-              <td>
+              <th scope="row">
                 <kbd>{k}</kbd>
-              </td>
+              </th>
               <td>{v}</td>
             </tr>
           ))}

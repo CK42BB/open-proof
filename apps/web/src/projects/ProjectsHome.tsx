@@ -40,7 +40,9 @@ export function ProjectsHome() {
   return (
     <div className="page page-wide">
       <header className="page-head row">
-        <h1 className="grow">{t('Projects')}</h1>
+        <h1 className="grow" tabIndex={-1}>
+          {t('Projects')}
+        </h1>
         {canCreate && (
           <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
             <Plus size={16} strokeWidth={1.75} aria-hidden="true" /> {t('New project')}

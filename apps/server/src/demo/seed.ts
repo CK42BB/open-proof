@@ -52,6 +52,8 @@ export async function seedDemo(built: BuiltApp, opts: { password: string }) {
     sampleProject: false,
   });
   ids.demo = setup.me.id;
+  // The demo is a lived-in studio: skip the first-review checklist meant for a fresh install.
+  await s.demo.patch('/me', { preferences: { firstReviewDismissed: true } });
   for (const p of PEOPLE.slice(1)) {
     const inv = await s.demo.post('/invites', { role: p.role === 'admin' ? 'admin' : 'member' });
     s[p.key] = session();

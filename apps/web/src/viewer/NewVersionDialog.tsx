@@ -56,10 +56,10 @@ export function NewVersionDialog({
             aria-describedby={hintId}
             autoFocus
           />
-          <span className="field-hint" id={hintId}>
-            {t('Reviewers see this with the new version. Open comments follow it.')}
-          </span>
         </label>
+        <p className="field-hint" id={hintId}>
+          {t('Reviewers see this with the new version. Open comments follow it.')}
+        </p>
       </form>
     </Modal>
   );

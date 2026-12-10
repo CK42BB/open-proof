@@ -30,12 +30,18 @@ export function ShellShortcuts() {
   return (
     <Modal title={t('Keyboard shortcuts')} onClose={() => setOpen(false)}>
       <table className="table shortcuts">
+        <thead className="sr-only">
+          <tr>
+            <th scope="col">{t('Keys')}</th>
+            <th scope="col">{t('Action')}</th>
+          </tr>
+        </thead>
         <tbody>
           {rows.map(([k, v]) => (
             <tr key={k}>
-              <td>
+              <th scope="row">
                 <kbd>{k}</kbd>
-              </td>
+              </th>
               <td>{v}</td>
             </tr>
           ))}

@@ -86,9 +86,9 @@ export function FirstReview() {
         {steps.map((s) => (
           <li key={s.label} className={s.done ? 'done' : undefined}>
             {s.done ? (
-              <CheckCircle2 size={18} strokeWidth={1.75} aria-label={t('Done')} />
+              <CheckCircle2 size={18} strokeWidth={1.75} role="img" aria-label={t('Done')} />
             ) : (
-              <Circle size={18} strokeWidth={1.75} aria-label={t('Not done')} />
+              <Circle size={18} strokeWidth={1.75} role="img" aria-label={t('Not done')} />
             )}
             <span>
               {at && !s.done ? <Link to={at}>{s.label}</Link> : s.label}

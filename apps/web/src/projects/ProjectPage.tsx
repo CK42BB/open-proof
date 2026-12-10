@@ -459,7 +459,9 @@ function ProofCard({
         e.stopPropagation();
         setOver(true);
       }}
-      onDragLeave={() => setOver(false)}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+      }}
       onDrop={(e) => {
         if (!onDropVersion || proof.lockedAt || !e.dataTransfer.files.length) return;
         e.preventDefault();

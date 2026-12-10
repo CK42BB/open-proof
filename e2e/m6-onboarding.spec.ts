@@ -51,7 +51,7 @@ test('all shortcuts are on one printable page', async ({ browser }) => {
   await expect(page.getByRole('heading', { name: 'Keyboard shortcuts', level: 1 })).toBeVisible();
   for (const h of ['Everywhere', 'Images and PDFs', 'Video', 'Audio'])
     await expect(page.getByRole('heading', { name: h, level: 2 })).toBeVisible();
-  await expect(page.getByRole('cell', { name: 'J / K / L' })).toBeVisible();
+  await expect(page.getByRole('rowheader', { name: 'J / K / L' })).toBeVisible();
   await page.emulateMedia({ media: 'print' });
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Print' })).toBeHidden();

@@ -356,7 +356,8 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow-md);
-  pointer-events: none;
+  /* Hoverable, so moving onto it keeps it open (WCAG 1.4.13). */
+  pointer-events: auto;
   opacity: 0;
   visibility: hidden;
   transition:
@@ -369,7 +370,8 @@
   visibility: visible;
   transition-delay: 300ms, 300ms;
 }
-.pin.selected .pin-preview {
+.pin.selected .pin-preview,
+.pin[data-hide-preview] .pin-preview {
   display: none;
 }
 @media (hover: none) {
@@ -978,4 +980,13 @@ kbd {
 .mention-list li.active,
 .mention-list li:hover {
   background: var(--bg-active);
+}
+/* The highlight must be visible on its own: focus stays in the text box. */
+.mention-list li.active {
+  box-shadow: inset 3px 0 0 var(--brand);
+}
+@media (pointer: coarse) {
+  .mention-list li {
+    min-height: 44px;
+  }
 }

@@ -12,7 +12,7 @@ import {
 } from 'react';
 import type { Person } from '@opensuite/proof-shared';
 import { mentionQuery, suggest } from '../lib/mentions';
-import { t } from '../lib/i18n';
+import { plural, t } from '../lib/i18n';
 
 type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'> & {
   value: string;
@@ -81,9 +81,7 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, Props>(function M
           else if (outer) outer.current = el;
         }}
         value={value}
-        role="combobox"
         aria-autocomplete="list"
-        aria-expanded={open}
         aria-controls={open ? listId : undefined}
         aria-activedescendant={open ? `${listId}-${active}` : undefined}
         onChange={(e) => {
@@ -94,6 +92,15 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, Props>(function M
         onBlur={() => setQ(null)}
         onKeyDown={keys}
       />
+      <span className="sr-only" role="status" aria-live="polite">
+        {open
+          ? plural(
+              options.length,
+              '{n} person suggested. Use the up and down arrows, then Enter.',
+              '{n} people suggested. Use the up and down arrows, then Enter.',
+            )
+          : ''}
+      </span>
       {open && (
         <ul id={listId} role="listbox" className="mention-list" aria-label={t('People')}>
           {options.map((p, i) => (
