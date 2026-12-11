@@ -139,6 +139,8 @@ afterAll(() => srv?.close());
 it(
   `survives ${CASES} malformed files`,
   async () => {
+    const started = Date.now();
+    const elapsed = () => `${Math.round((Date.now() - started) / 1000)} s`;
     const r = rng(SEED);
     const names = Object.keys(MUTATORS);
     const cases: string[] = [];
@@ -162,6 +164,7 @@ it(
       // Rejected at the door (sniffing) is a fine outcome too.
       expect(['done', 'failed'], cases[i]).toContain(status!.status);
       if (i % 25 === 24) await renders(srv);
+      if (i % 500 === 499) console.log(`fuzz: ${i + 1} of ${CASES} files after ${elapsed()}`);
     }
     await renders(srv, 20 * 60_000);
 
@@ -189,5 +192,5 @@ it(
     })();
     expect(left).toEqual([]);
   },
-  30 * 60_000,
+  // No timeout here: vitest.fuzz.config.ts scales it with FUZZ_CASES.
 );
