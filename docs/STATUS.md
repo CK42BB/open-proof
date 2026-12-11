@@ -12,7 +12,7 @@ Every Claude Code session reads this first and updates it last. Newest entries a
 | Proof  | M3        | done (CI green, merged 2026-12-07) |
 | Proof  | M4        | done (CI green, merged 2026-12-08) |
 | Proof  | M5        | done (CI green, merged 2026-12-08) |
-| Proof  | M6        | in review (PR open); v1.0 gated    |
+| Proof  | M6        | code merged 2026-12-10; v1.0 gated |
 
 ## Decisions needed from the owner
 
