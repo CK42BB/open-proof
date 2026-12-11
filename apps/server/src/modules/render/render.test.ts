@@ -212,7 +212,9 @@ describe('isolation', () => {
       render('slow.jpg', await makeImage(8000, 6000, 'jpeg'), { timeoutS: 1 } as never),
       'timeout',
     );
-    expect(Date.now() - started).toBeLessThan(5000);
+    // Well under the 20 s default limit; generous because making the 48 MP test image
+    // alone takes seconds on a busy CI runner (it took 5.5 s once).
+    expect(Date.now() - started).toBeLessThan(12_000);
   });
 });
 
