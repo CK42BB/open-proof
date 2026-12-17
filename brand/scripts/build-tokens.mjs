@@ -70,10 +70,14 @@ export function renderCss(brand) {
 
 /** Read an SVG asset and drop comments (license lines live in REUSE.toml for embedded copies). */
 export function readGlyph(rel) {
-  return readFileSync(path.join(ROOT, 'brand', rel), 'utf8')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/\n\s*/g, '')
-    .trim();
+  let svg = readFileSync(path.join(ROOT, 'brand', rel), 'utf8');
+  // Repeat until nothing changes, so a comment hidden inside another can't survive one pass.
+  for (let prev = ''; prev !== svg;) {
+    prev = svg;
+    svg = svg.replace(/<!--[\s\S]*?-->/g, '');
+  }
+  if (svg.includes('<!--')) throw new Error(`${rel}: unterminated comment`);
+  return svg.replace(/\n\s*/g, '').trim();
 }
 
 /** Render the typed TS module: the corpus plus the suite mark and product glyphs as SVG text. */

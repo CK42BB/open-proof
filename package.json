@@ -43,6 +43,9 @@
     "onlyBuiltDependencies": [
       "better-sqlite3",
       "esbuild"
-    ]
+    ],
+    "overrides": {
+      "minimatch@>=11 <11.0.10": "^11.0.10"
+    }
   }
 }
