@@ -30,7 +30,11 @@ const scope = self as unknown as {
 let state: { delta: Uint8Array; gray: Uint8Array; w: number; h: number } | null = null;
 
 scope.onmessage = (e) => {
+  // A dedicated worker only hears from the page that made it, whose messages carry an empty
+  // origin; anything else, or anything not shaped like a request, is ignored.
+  if (e.origin && e.origin !== self.location.origin) return;
   const msg = e.data;
+  if (!msg || typeof msg !== 'object' || (msg.type !== 'load' && msg.type !== 'run')) return;
   if (msg.type === 'load') {
     const a = new Uint8ClampedArray(msg.a);
     const b = new Uint8ClampedArray(msg.b);
