@@ -62,3 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Preview, tile and original-file requests no longer count against the general per-IP request limit (a deep-zoom session loads hundreds of tiles a minute).
+
+### Security
+
+- Outbound requests (the OpenChat webhook) now also block private and loopback addresses written in IPv6 forms that embed an IPv4 address (for example `::ffff:7f00:1`, NAT64 and 6to4), and treat anything that isn't a valid IP address as blocked. Covered by new property-based tests.
