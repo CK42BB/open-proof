@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Property-based fuzz tests for the outbound address guard (kept in step with Chat's).
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { isPrivateAddress } from './safe-fetch.js';
 
