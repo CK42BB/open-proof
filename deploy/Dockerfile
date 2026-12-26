@@ -6,7 +6,7 @@
 # (PRD ADR 0008). Admins who want them build a derived image; see docs/admin-guide.md.
 
 # ---- Build stage ---------------------------------------------------------
-FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS build
+FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS build
 # Toolchain for native modules (better-sqlite3) when no prebuilt binary matches.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 make g++ \
@@ -34,7 +34,7 @@ RUN pnpm --filter @opensuite/proof-server deploy --prod --legacy /out \
  && cp LICENSE NOTICE THIRD_PARTY_LICENSES.md /out/
 
 # ---- Runtime stage -------------------------------------------------------
-FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS runtime
+FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS runtime
 LABEL org.opencontainers.image.title="OpenProof" \
       org.opencontainers.image.description="Self-hosted, open-source creative review and approval" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
