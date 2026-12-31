@@ -67,4 +67,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Outbound requests (the OpenChat webhook) now also block private and loopback addresses written in IPv6 forms that embed an IPv4 address (for example `::ffff:7f00:1`, NAT64 and 6to4), and treat anything that isn't a valid IP address as blocked. Covered by new property-based tests.
 - Upgraded ws to 8.23.4 (via @fastify/websocket), fixing four high-severity denial-of-service advisories in WebSocket frame parsing and decompression.
+- Upgraded nodemailer to 11.4.1. It reads email addresses strictly, so a malformed address can no longer be taken as one at another domain, and it fixes advisories about SMTP connection URLs (GHSA-7pv9-32cg-2c45). Here, the SMTP URL only comes from the server's environment. A sender address (`SMTP_FROM`) that isn't a valid email address now makes sending fail instead of going out with an empty return path.
 - Pinned glob to 15.0.14 or later (via @fastify/static), fixing ignore-pattern bypass advisories, and minimatch to 11.0.25 or later (via eslint).
